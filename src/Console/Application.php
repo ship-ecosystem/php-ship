@@ -11,6 +11,7 @@ use Ship\Console\Commands\DbCommand;
 use Ship\Console\Commands\DoctorCommand;
 use Ship\Console\Commands\DownCommand;
 use Ship\Console\Commands\ExecCommand;
+use Ship\Console\Commands\HelpCommand;
 use Ship\Console\Commands\InitCommand;
 use Ship\Console\Commands\LogsCommand;
 use Ship\Console\Commands\PackageManagerCommand;
@@ -30,7 +31,13 @@ use Ship\Services\ServiceRegistry;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Application as SymfonyApplication;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\HelpCommand as SymfonyHelpCommand;
+use Symfony\Component\Console\Command\ListCommand;
+use Symfony\Component\Console\Exception\ExceptionInterface;
+use Symfony\Component\Console\Input\InputArgument;
+use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class Application extends SymfonyApplication
@@ -46,6 +53,7 @@ final class Application extends SymfonyApplication
         // Falls back to "0.1.0-dev" when Composer's InstalledVersions can't answer (a plain git
         // checkout).
         parent::__construct('ship', ShipVersion::current() ?? '0.1.0-dev');
+        $this->setDefaultCommand('help');
 
         $runner = new ProcessRunner();
         $registry = new ServiceRegistry(ServiceRegistry::defaults());
@@ -122,6 +130,56 @@ final class Application extends SymfonyApplication
         }
 
         return parent::run($input, $output);
+    }
+
+    public function doRun(InputInterface $input, OutputInterface $output): int
+    {
+        if ($input->hasParameterOption(['--help', '-h'], true) && !$input->hasParameterOption(['--version', '-V'], true)) {
+            $overview = clone $input;
+            $help = $this->get('help');
+            if ($help instanceof HelpCommand) {
+                // Symfony otherwise replaces bare --help with help for the default command,
+                // discarding any format or filtering options on the original input.
+                $definition = new InputDefinition([
+                    new InputArgument('command', InputArgument::OPTIONAL),
+                    ...array_values($this->getDefinition()->getOptions()),
+                    ...array_values($help->getNativeDefinition()->getOptions()),
+                ]);
+                try {
+                    $overview->bind($definition);
+                } catch (ExceptionInterface $exception) {
+                    if ($overview->getFirstArgument() === null) {
+                        throw $exception;
+                    }
+
+                    return parent::doRun($input, $output);
+                }
+                if ($overview->getArgument('command') === null) {
+                    return $help->showOverview($overview, $output);
+                }
+            }
+        }
+
+        return parent::doRun($input, $output);
+    }
+
+    protected function getDefaultInputDefinition(): InputDefinition
+    {
+        $definition = parent::getDefaultInputDefinition();
+        $options = $definition->getOptions();
+        $options['help'] = new InputOption('help', 'h', InputOption::VALUE_NONE, 'List available commands or display help for a command');
+        $definition->setOptions($options);
+
+        return $definition;
+    }
+
+    /** @return list<Command> */
+    protected function getDefaultCommands(): array
+    {
+        return [new HelpCommand(), ...array_values(array_filter(
+            parent::getDefaultCommands(),
+            static fn (Command $command): bool => !$command instanceof SymfonyHelpCommand && !$command instanceof ListCommand,
+        ))];
     }
 
     /**

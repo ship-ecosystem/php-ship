@@ -10,6 +10,9 @@ use Ship\Console\Application;
 use Ship\Console\Commands\InitCommand;
 use Ship\Support\ShipVersion;
 use Ship\Tests\Fixtures\DatabaseServiceWithoutShell;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class ApplicationTest extends TestCase
@@ -49,6 +52,48 @@ final class ApplicationTest extends TestCase
         foreach (['init', 'up', 'down', 'exec', 'shell', 'logs', 'db', 'composer', 'npm', 'config:test'] as $name) {
             self::assertTrue($application->has($name), "Expected \"{$name}\" to be registered.");
         }
+    }
+
+    public function test_bare_help_lists_available_commands_without_a_list_command(): void
+    {
+        $application = new Application($this->projectRoot);
+        $application->setAutoExit(false);
+        $tester = new ApplicationTester($application);
+
+        self::assertSame(0, $tester->run(['--help' => true]));
+        $overview = $tester->getDisplay();
+        self::assertStringContainsString('Available commands:', $overview);
+        self::assertStringContainsString('config:test', $overview);
+        self::assertStringNotContainsString('list command', $overview);
+        self::assertFalse($application->has('list'));
+
+        self::assertSame(0, $tester->run([]));
+        self::assertSame($overview, $tester->getDisplay());
+    }
+
+    public function test_help_keeps_the_list_output_formats_and_namespace_filter(): void
+    {
+        $application = new Application($this->projectRoot);
+        $application->setAutoExit(false);
+        $output = new BufferedOutput();
+
+        self::assertSame(0, $application->run(new ArgvInput(['ship', '-h', '--format', 'json', '--namespace=config', '--short']), $output));
+        $overview = json_decode($output->fetch(), associative: true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['config:test'], array_column($overview['commands'], 'name'));
+    }
+
+    public function test_command_specific_help_remains_available(): void
+    {
+        $application = new Application($this->projectRoot);
+        $application->setAutoExit(false);
+        $tester = new ApplicationTester($application);
+
+        self::assertSame(0, $tester->run(['command' => 'init', '--help' => true]));
+        self::assertStringContainsString('Select services and generate ship.json', $tester->getDisplay());
+        self::assertStringNotContainsString('Available commands:', $tester->getDisplay());
+
+        self::assertSame(0, $tester->run(['command' => 'help', 'command_name' => 'run']));
+        self::assertStringContainsString('Run a command in a temporary development app container', $tester->getDisplay());
     }
 
     public function test_it_does_not_crash_when_ship_json_is_malformed(): void

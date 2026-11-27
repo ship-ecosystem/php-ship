@@ -243,6 +243,9 @@ release`.
 
 ## Commands
 
+Run `ship --help` to see the commands available in your project, or
+`ship help <command>` to see a command's options.
+
 | Command | What it does |
 |---|---|
 | `ship init` | Interactive picker for services (database, cache, runtime, ...); writes `ship.json` and publishes the `ship/` directory. Re-run it after upgrading `ship` to pick up stub changes — see [Adding a service later](#adding-a-service-later). |
