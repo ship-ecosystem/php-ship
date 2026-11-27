@@ -6,7 +6,9 @@ namespace Ship\Frameworks;
 
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\ProvidesEnvDefaults;
 use Ship\Contracts\RequiresPhpVersion;
+use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
 
 /**
@@ -18,7 +20,7 @@ use Ship\Contracts\SuggestsProcesses;
  * under .tempest/, which the entrypoint hands to www-data after these commands (see
  * EntrypointScriptBuilder).
  */
-final class TempestAdapter implements FrameworkAdapter, DescribesRelease, RequiresPhpVersion, SuggestsProcesses
+final class TempestAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, RequiresPhpVersion, SuggestsProcesses
 {
     /**
      * Tempest 3, the current major version, requires PHP ^8.5.
@@ -88,6 +90,17 @@ final class TempestAdapter implements FrameworkAdapter, DescribesRelease, Requir
     public function requiredEnv(string $projectRoot): array
     {
         return ['ENVIRONMENT', 'SIGNING_KEY'];
+    }
+
+    public function envDefaults(string $projectRoot, ShipEnvironment $environment, string $localUrl, array $current): array
+    {
+        $development = $environment->isDevelopment();
+
+        return [
+            'ENVIRONMENT' => $development ? 'local' : 'production',
+            'BASE_URI' => $development ? $localUrl : '',
+            'SIGNING_KEY' => '',
+        ];
     }
 
     /**

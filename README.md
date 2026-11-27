@@ -200,22 +200,25 @@ vendor/bin/ship down
 - the PHP and Node.js versions and the JavaScript package manager,
 
 and ends with a summary. Each env file gets a table with its current values.
-The **Description** column names the selected services that use each key and
-highlights those names in color. **Status** appears when the table has new
+The **Description** column names the framework or selected service that uses
+each key and highlights those names in color. **Status** appears when the table has new
 keys, marked **Added**. Credential values appear as `******`. An asterisk
 after a key means the generated Compose value takes precedence inside the
 containers.
 
-- `.env` gets the selected services' development defaults where keys are
-  missing. If `.env` is missing and `.env.example` exists, Ship starts with a copy.
+- `.env` gets missing development settings for the detected framework and
+  selected services, plus the application's published ports. If `.env` is
+  missing and `.env.example` exists, Ship starts with a copy.
 - `.env.example` includes the keys from `.env`, with known defaults such as
   service hostnames. Other new keys are added as empty placeholders.
 - `.env.production` includes populated keys from `.env` and any additional keys
   a release requires. Ship can fill in known production values such as internal
   service hostnames. Set the remaining placeholders for your deployment.
 
-Ship keeps existing values and sorts `.env.example` and `.env.production` by
-key where it can preserve dotenv behavior. A commented-out key counts as
+Ship groups `.env.example` and `.env.production` by purpose, with a blank line
+between sections. Application settings come first, then runtime, database,
+cache, and other services. Keys are alphabetical within a section where
+variable references allow it. A commented-out key counts as
 missing. If you deselect Centrifugo, Ship removes its old generated browser
 URL and any unused generated port. `ship config:test` reports missing service
 settings and Compose overrides as warnings. Re-run init any time. Every question

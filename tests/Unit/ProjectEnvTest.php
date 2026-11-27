@@ -11,6 +11,8 @@ use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\EnvFile;
 use Ship\Docker\ProjectEnv;
+use Ship\Frameworks\SymfonyAdapter;
+use Ship\Frameworks\TempestAdapter;
 use Ship\Node\PackageManagerVersions;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\StubRevision;
@@ -85,12 +87,12 @@ final class ProjectEnvTest extends TestCase
         self::assertLessThan(strpos($this->read('.env'), 'VITE_CENTRIFUGO_URL='), strpos($this->read('.env'), 'CENTRIFUGO_PORT='));
     }
 
-    private function init(bool $decorated = false): CommandTester
+    private function init(bool $decorated = false, bool $interactive = true): CommandTester
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, $this->registry(), new PackageManagerVersions(static fn (string $url): ?string => null)));
         // PostgreSQL and Redis, no instances or processes, default service names and other settings.
         $tester->setInputs(['', 'Database,Cache', 'PostgreSQL', 'Redis', 'no', 'no']);
-        $tester->execute([], ['decorated' => $decorated]);
+        $tester->execute([], ['decorated' => $decorated, 'interactive' => $interactive]);
 
         return $tester;
     }
@@ -184,18 +186,20 @@ final class ProjectEnvTest extends TestCase
         $tester = $this->init();
 
         $example = EnvFile::parse($this->projectRoot . '/.env.example');
-        $keys = array_keys($example);
-        sort($keys, SORT_STRING);
-        self::assertSame($keys, array_keys($example));
+        self::assertSame([
+            'APP_PORT', 'APP_SECRET',
+            'DB_CONNECTION', 'DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_PORT', 'DB_USERNAME',
+            'CACHE_STORE', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_URL', 'SESSION_DRIVER',
+            'FEATURE_FLAG', 'OPTIONAL_EMPTY', 'Z_LOCAL',
+        ], array_keys($example));
         self::assertSame('custom-db', $example['DB_HOST']);
         self::assertSame('redis', $example['REDIS_HOST']);
         self::assertSame('', $example['APP_SECRET']);
         self::assertSame('', $example['FEATURE_FLAG']);
         self::assertStringNotContainsString("\n", str_replace("\r\n", '', $this->read('.env.example')));
+        self::assertStringContainsString("DB_USERNAME=app\r\n\r\nCACHE_STORE=redis", $this->read('.env.example'));
         $production = EnvFile::parse($this->projectRoot . '/.env.production');
-        $keys = array_keys($production);
-        sort($keys, SORT_STRING);
-        self::assertSame($keys, array_keys($production));
+        self::assertSame(['APP_ENV', 'APP_PORT', 'APP_SECRET'], array_slice(array_keys($production), 0, 3));
         self::assertSame('production', $production['APP_ENV']);
         self::assertSame('production-value', $production['DB_PASSWORD']);
         self::assertSame('keep', $production['Z_LOCAL']);
@@ -203,6 +207,65 @@ final class ProjectEnvTest extends TestCase
         self::assertSame('', $production['APP_SECRET']);
         self::assertArrayNotHasKey('OPTIONAL_EMPTY', $production);
         self::assertStringNotContainsString('production-value', $tester->getDisplay());
+    }
+
+    public function test_laravel_defaults_follow_project_config_and_the_effective_dev_port(): void
+    {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        (new ShipConfig(phpVersion: '8.4', services: []))->toFile($this->projectRoot . '/ship.json');
+        file_put_contents($this->projectRoot . '/.env', "APP_NAME=Custom\nAPP_PORT=8081\n");
+        mkdir($this->projectRoot . '/config');
+        file_put_contents($this->projectRoot . '/config/queue.php', "<?php\nreturn [env('QUEUE_CONNECTION', 'redis'), env('REDIS_QUEUE', 'default'), env('QUEUE_CHANNEL', 'jobs')];\n");
+        file_put_contents($this->projectRoot . '/config/broadcasting.php', "<?php\nreturn [env('BROADCAST_CONNECTION', 'log'), env('BROADCAST_CHANNEL', 'events')];\n");
+
+        $tester = $this->init(interactive: false);
+        $development = EnvFile::parse($this->projectRoot . '/.env');
+        $example = EnvFile::parse($this->projectRoot . '/.env.example');
+        $production = EnvFile::parse($this->projectRoot . '/.env.production');
+
+        self::assertSame('Custom', $development['APP_NAME']);
+        self::assertSame('http://localhost:8081', $development['APP_URL']);
+        self::assertSame('local', $development['APP_ENV']);
+        self::assertSame('redis', $development['QUEUE_CONNECTION']);
+        self::assertSame('default', $development['REDIS_QUEUE']);
+        self::assertSame('jobs', $development['QUEUE_CHANNEL']);
+        self::assertSame('events', $development['BROADCAST_CHANNEL']);
+        self::assertSame('log', $development['BROADCAST_CONNECTION']);
+        self::assertSame('', $development['APP_KEY']);
+        self::assertStringContainsString('php artisan key:generate', $tester->getDisplay());
+        self::assertSame('80', $example['APP_PORT']);
+        self::assertSame('http://localhost', $example['APP_URL']);
+        self::assertSame('production', $production['APP_ENV']);
+        self::assertSame('false', $production['APP_DEBUG']);
+        self::assertSame('', $production['APP_URL']);
+        self::assertSame('', $production['APP_KEY']);
+    }
+
+    public function test_symfony_and_tempest_get_their_own_environment_defaults(): void
+    {
+        $symfony = $this->projectRoot . '/symfony';
+        mkdir($symfony . '/config/packages', recursive: true);
+        file_put_contents($symfony . '/config/packages/messenger.yaml', 'dsn: "%env(MESSENGER_TRANSPORT_DSN)%"');
+        $symfonyAdapter = new SymfonyAdapter();
+        self::assertSame([
+            'APP_ENV' => 'prod', 'APP_DEBUG' => '0', 'APP_SECRET' => '', 'MESSENGER_TRANSPORT_DSN' => '',
+        ], $symfonyAdapter->envDefaults($symfony, ShipEnvironment::Production, 'http://localhost', []));
+
+        $tempest = new TempestAdapter();
+        self::assertSame([
+            'ENVIRONMENT' => 'local', 'BASE_URI' => 'http://localhost:8000', 'SIGNING_KEY' => '',
+        ], $tempest->envDefaults($this->projectRoot, ShipEnvironment::Development, 'http://localhost:8000', []));
+        self::assertSame('production', $tempest->envDefaults($this->projectRoot, ShipEnvironment::Production, 'http://localhost:8000', [])['ENVIRONMENT']);
+    }
+
+    public function test_application_ports_follow_the_selected_runtime(): void
+    {
+        $nginx = new ShipConfig(phpVersion: '8.4', services: []);
+        $octane = new ShipConfig(phpVersion: '8.4', services: ['runtime' => 'octane-frankenphp']);
+
+        self::assertSame(['APP_PORT' => '80'], ProjectEnv::applicationPorts($nginx, $this->registry(), $this->projectRoot));
+        self::assertSame(['APP_PORT' => '8000', 'APP_HTTPS_PORT' => '8443'], ProjectEnv::applicationPorts($octane, $this->registry(), $this->projectRoot));
     }
 
     public function test_descriptions_use_selected_services_and_named_instances_in_each_environment(): void

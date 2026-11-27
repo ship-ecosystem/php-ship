@@ -9,8 +9,11 @@ final class EnvFile
 {
     private const ASSIGNMENT = '/^\h*(?:export\h+)?([A-Za-z_][A-Za-z0-9_.-]*)\h*=\h*(.*)$/D';
 
-    /** Sort ordinary dotenv assignments without changing how their references resolve. */
-    public static function organize(string $path): void
+    /**
+     * Sort ordinary dotenv assignments without changing how their references resolve.
+     * @param ?\Closure(string): string $section Names in the order sections should appear.
+     */
+    public static function organize(string $path, ?\Closure $section = null): void
     {
         $contents = (string) file_get_contents($path);
         $newline = str_contains($contents, "\r\n") ? "\r\n" : "\n";
@@ -43,6 +46,11 @@ final class EnvFile
                 }
                 $pending = array_slice($pending, count($preamble));
             }
+            if ($section !== null) {
+                while ($pending !== [] && trim($pending[0]) === '') {
+                    array_shift($pending);
+                }
+            }
             $records[$key] = [...$pending, $line];
             $values[$key] = $value;
             $pending = [];
@@ -61,15 +69,21 @@ final class EnvFile
             }
         }
 
-        ksort($records, SORT_STRING);
+        $groups = array_map($section ?? static fn (string $key): string => '', array_combine(array_keys($records), array_keys($records)));
+        uksort($records, static fn (string $a, string $b): int => [$groups[$a], $a] <=> [$groups[$b], $b]);
         $ordered = $preamble;
-        $emit = static function (string $key) use (&$emit, &$records, &$ordered, $before): void {
+        $lastGroup = null;
+        $emit = static function (string $key) use (&$emit, &$records, &$ordered, &$lastGroup, $before, $groups): void {
             if (!isset($records[$key])) {
                 return;
             }
             foreach (array_keys($before[$key] ?? []) as $dependency) {
                 $emit($dependency);
             }
+            if ($lastGroup !== null && $lastGroup !== $groups[$key]) {
+                $ordered[] = '';
+            }
+            $lastGroup = $groups[$key];
             array_push($ordered, ...$records[$key]);
             unset($records[$key]);
         };

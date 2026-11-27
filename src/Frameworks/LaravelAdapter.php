@@ -6,13 +6,15 @@ namespace Ship\Frameworks;
 
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
 use Ship\Support\ComposerPackages;
 
 /**
  * Reference FrameworkAdapter implementation.
  */
-final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, SuggestsProcesses
+final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, SuggestsProcesses
 {
     public function detect(string $projectRoot): bool
     {
@@ -70,6 +72,60 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Sugges
     public function requiredEnv(string $projectRoot): array
     {
         return ['APP_KEY'];
+    }
+
+    public function envDefaults(string $projectRoot, ShipEnvironment $environment, string $localUrl, array $current): array
+    {
+        $development = $environment->isDevelopment();
+        $queue = self::configSource($projectRoot, 'queue');
+        $broadcasting = self::configSource($projectRoot, 'broadcasting');
+        $broadcastKey = str_contains($broadcasting, 'BROADCAST_DRIVER') && !str_contains($broadcasting, 'BROADCAST_CONNECTION')
+            ? 'BROADCAST_DRIVER' : 'BROADCAST_CONNECTION';
+        $queueDefault = self::envDefault($queue, 'QUEUE_CONNECTION') ?? 'sync';
+        $defaults = [
+            'APP_NAME' => 'Laravel',
+            'APP_ENV' => $development ? 'local' : 'production',
+            'APP_KEY' => '',
+            'APP_DEBUG' => $development ? 'true' : 'false',
+            'APP_URL' => $development ? $localUrl : '',
+            'QUEUE_CONNECTION' => $queueDefault,
+            $broadcastKey => self::envDefault($broadcasting, $broadcastKey) ?? 'null',
+        ];
+
+        $queueKey = match ($current['QUEUE_CONNECTION'] ?? $queueDefault) {
+            'database' => 'DB_QUEUE',
+            'redis' => 'REDIS_QUEUE',
+            default => null,
+        };
+        if ($queueKey !== null && ($name = self::envDefault($queue, $queueKey)) !== null) {
+            $defaults[$queueKey] = $name;
+        }
+        foreach (['QUEUE_CHANNEL' => $queue, 'BROADCAST_CHANNEL' => $broadcasting] as $key => $source) {
+            // These are application-defined. Include a key when the project config reads it.
+            if (preg_match('/\benv\s*\(\s*[\'\"]' . $key . '[\'\"]/', $source) === 1) {
+                $defaults[$key] = self::envDefault($source, $key) ?? '';
+            }
+        }
+
+        return $defaults;
+    }
+
+    private static function configSource(string $projectRoot, string $file): string
+    {
+        foreach (['/config/', '/vendor/laravel/framework/config/'] as $directory) {
+            $path = $projectRoot . $directory . $file . '.php';
+            if (is_file($path)) {
+                return @php_strip_whitespace($path);
+            }
+        }
+
+        return '';
+    }
+
+    private static function envDefault(string $source, string $key): ?string
+    {
+        return preg_match('/\benv\s*\(\s*[\'\"]' . $key . '[\'\"]\s*,\s*([\'\"])([a-zA-Z0-9._-]*)\1\s*\)/', $source, $match) === 1
+            ? $match[2] : null;
     }
 
     /**

@@ -6,6 +6,8 @@ namespace Ship\Frameworks;
 
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
 use Ship\Support\ComposerPackages;
 use Symfony\Component\Yaml\Yaml;
@@ -13,7 +15,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Symfony's `bin/console`/`cache:clear` equivalents of LaravelAdapter's `artisan`/`optimize`.
  */
-final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, SuggestsProcesses
+final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, SuggestsProcesses
 {
     public function detect(string $projectRoot): bool
     {
@@ -67,6 +69,26 @@ final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, Sugges
     public function requiredEnv(string $projectRoot): array
     {
         return [];
+    }
+
+    public function envDefaults(string $projectRoot, ShipEnvironment $environment, string $localUrl, array $current): array
+    {
+        $development = $environment->isDevelopment();
+        $defaults = ['APP_ENV' => $development ? 'dev' : 'prod', 'APP_DEBUG' => $development ? '1' : '0'];
+        if (!isset($current['SYMFONY_DECRYPTION_SECRET']) && !is_dir($projectRoot . '/config/secrets')) {
+            $defaults['APP_SECRET'] = '';
+        }
+        foreach (['messenger' => 'MESSENGER_TRANSPORT_DSN', 'mailer' => 'MAILER_DSN'] as $package => $key) {
+            foreach (['yaml', 'yml', 'php'] as $extension) {
+                $source = (string) @file_get_contents("{$projectRoot}/config/packages/{$package}.{$extension}");
+                if (preg_match('/\b' . $key . '\b/', $source) === 1) {
+                    $defaults[$key] = '';
+                    break;
+                }
+            }
+        }
+
+        return $defaults;
     }
 
     /**

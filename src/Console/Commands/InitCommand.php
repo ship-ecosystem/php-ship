@@ -648,7 +648,12 @@ final class InitCommand extends Command
         if (!is_file($env) && is_file($example)) {
             copy($example, $env);
         }
-        $development = ProjectEnv::development($config, $this->registry);
+        $frameworks = Frameworks::detected($this->projectRoot, $this->extensionFrameworkAdapters);
+        $ports = ProjectEnv::applicationPorts($config, $this->registry, $this->projectRoot);
+        $serviceDefaults = ProjectEnv::development($config, $this->registry);
+        $application = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, EnvFile::parse($env));
+        $exampleApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $before[1]);
+        $productionApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Production, $ports, $before[2]);
         $labels = array_values(array_unique(array_filter(
             array_map(
                 fn (string $key): ?string => $this->registry->has($key) ? $this->registry->get($key)->label() : null,
@@ -656,19 +661,26 @@ final class InitCommand extends Command
             ),
             static fn (?string $label): bool => $label !== null,
         )));
-        self::addMissingEnvSettings($env, $development, 'Added by ship init for ' . implode(', ', $labels));
+        $comment = $labels === [] ? 'Added by ship init' : 'Added by ship init for ' . implode(', ', $labels);
+        self::addMissingEnvSettings($env, $serviceDefaults + $application['values'], $comment);
         $current = EnvFile::parse($env);
-        self::addMissingEnvSettings($example, ProjectEnv::example($current, $development), 'Added by ship init from the project environment');
+        self::addMissingEnvSettings($example, ProjectEnv::example($current, $serviceDefaults + $exampleApplication['values']), 'Added by ship init from the project environment');
         $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
         $productionFixed = ProjectEnv::fixed($config, $this->registry, ShipEnvironment::Production);
-        $productionSettings = ProjectEnv::production($current, $productionFixed, $required);
+        $productionSettings = ProjectEnv::production($current, $productionFixed, $required, $productionApplication['values']);
         self::addMissingEnvSettings($production, $productionSettings, 'Added by ship init for production');
-        EnvFile::organize($example);
-        EnvFile::organize($production);
 
         $developmentFixed = ProjectEnv::fixed($config, $this->registry);
         $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development);
         $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production);
+        EnvFile::organize($example, ProjectEnv::sections($developmentDescriptions));
+        EnvFile::organize($production, ProjectEnv::sections($productionDescriptions));
+
+        $descriptions = [
+            $developmentDescriptions + $application['descriptions'],
+            $developmentDescriptions + $exampleApplication['descriptions'],
+            $productionDescriptions + $productionApplication['descriptions'],
+        ];
         $hasOverrides = false;
         foreach ($paths as $index => $path) {
             $hasOverrides = self::showEnvSettings(
@@ -676,11 +688,17 @@ final class InitCommand extends Command
                 $path,
                 $before[$index],
                 $path === $production ? $productionFixed : $developmentFixed,
-                $path === $production ? $productionDescriptions : $developmentDescriptions,
+                $descriptions[$index],
             ) || $hasOverrides;
         }
         if ($hasOverrides) {
             $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
+        }
+        if (($application['descriptions']['APP_KEY'] ?? null) === 'Laravel' && ($current['APP_KEY'] ?? null) === '' && !isset($before[0]['APP_KEY'])) {
+            $ui->info('Run `php artisan key:generate` in the project to set the local APP_KEY.');
+        }
+        if (($application['descriptions']['SIGNING_KEY'] ?? null) === 'Tempest' && ($current['SIGNING_KEY'] ?? null) === '' && !isset($before[0]['SIGNING_KEY'])) {
+            $ui->info('Run `php tempest key:generate` in the project to set the local SIGNING_KEY.');
         }
         $placeholders = array_filter($productionSettings, static fn (string $value): bool => $value === '');
         if (array_diff_key($placeholders, $before[2]) !== []) {

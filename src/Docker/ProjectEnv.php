@@ -9,6 +9,7 @@ use Ship\Contracts\ConfigAwareService;
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\NeedsAppUrl;
+use Ship\Contracts\ProvidesEnvDefaults;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Frameworks\Frameworks;
@@ -54,6 +55,42 @@ final class ProjectEnv
         }
 
         return $values;
+    }
+
+    /** @return array<string, string> Published application ports from the selected runtime. */
+    public static function applicationPorts(ShipConfig $config, ServiceRegistry $registry, string $projectRoot): array
+    {
+        $compose = (new ComposeFileBuilder($registry))->build($config, ShipEnvironment::Development, projectRoot: $projectRoot);
+        preg_match_all('/\$\{(APP_(?:HTTPS_)?PORT):-([0-9]+)\}/', $compose, $matches, PREG_SET_ORDER);
+
+        return array_column($matches, 2, 1);
+    }
+
+    /**
+     * @param list<FrameworkAdapter> $frameworks
+     * @param array<string, string> $ports
+     * @param array<string, string> $current
+     * @return array{values: array<string, string>, descriptions: array<string, string>}
+     */
+    public static function applicationSettings(string $projectRoot, array $frameworks, ShipEnvironment $environment, array $ports, array $current): array
+    {
+        $port = filter_var($current['APP_PORT'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        $port = $port === false ? (int) ($ports['APP_PORT'] ?? '80') : $port;
+        $url = $port === 80 ? 'http://localhost' : "http://localhost:{$port}";
+        $values = $ports;
+        $descriptions = array_fill_keys(array_keys($ports), 'Ship');
+
+        foreach ($frameworks as $framework) {
+            if (!$framework instanceof ProvidesEnvDefaults) {
+                continue;
+            }
+            $settings = $framework->envDefaults($projectRoot, $environment, $url, $current);
+            $label = $framework instanceof DescribesRelease ? ucfirst($framework->frameworkName()) : 'Framework';
+            $values += $settings;
+            $descriptions += array_fill_keys(array_keys($settings), $label);
+        }
+
+        return ['values' => $values, 'descriptions' => $descriptions];
     }
 
     /** Repair or retire only Ship's generated port and browser URL. */
@@ -133,9 +170,10 @@ final class ProjectEnv
      * @param array<string, string> $current
      * @param array<string, string> $fixed
      * @param list<string> $required
+     * @param array<string, string> $application
      * @return array<string, string>
      */
-    public static function production(array $current, array $fixed, array $required): array
+    public static function production(array $current, array $fixed, array $required, array $application = []): array
     {
         $populated = array_filter($current, static fn (string $value): bool => $value !== '');
         // Vite reads this file during the build. The browser needs the deployment's public URL.
@@ -145,7 +183,54 @@ final class ProjectEnv
             ARRAY_FILTER_USE_KEY,
         );
 
-        return array_replace(self::example($populated, $defaults), array_fill_keys($required, ''));
+        $requiredValues = array_fill_keys($required, '');
+
+        return array_replace(
+            self::example($populated, []),
+            $requiredValues,
+            self::example([], array_diff_key($defaults, $requiredValues) + $application),
+        );
+    }
+
+    /**
+     * @param array<string, string> $services
+     * @return \Closure(string): string
+     */
+    public static function sections(array $services): \Closure
+    {
+        $servicePrefixes = [];
+        $serviceSections = [];
+        foreach ($services as $key => $label) {
+            if (str_contains($key, '_') && !str_starts_with($key, 'VITE_')) {
+                $prefix = explode('_', $key, 2)[0];
+                $servicePrefixes[$prefix][$label] = true;
+                if (($section = self::prioritySection($key)) !== null && $prefix !== 'APP') {
+                    $serviceSections[$label] ??= $section;
+                }
+            }
+        }
+        $unambiguous = array_filter($servicePrefixes, static fn (array $labels): bool => count($labels) === 1);
+        $prefixLabels = array_map(static fn (array $labels): string => array_key_first($labels), $unambiguous);
+
+        return static function (string $key) use ($services, $prefixLabels, $serviceSections): string {
+            [$prefix] = explode('_', $key, 2);
+            $label = $services[$key] ?? $prefixLabels[$prefix] ?? null;
+
+            return self::prioritySection($key) ?? ($label === null ? '5 ' . $prefix : ($serviceSections[$label] ?? '4 ' . $label));
+        };
+    }
+
+    private static function prioritySection(string $key): ?string
+    {
+        [$prefix] = explode('_', $key, 2);
+
+        return match (true) {
+            $prefix === 'APP' || in_array($key, ['ENVIRONMENT', 'BASE_URI', 'SIGNING_KEY'], true) => '0 Application',
+            in_array($prefix, ['OCTANE', 'PHP', 'SHIP'], true) => '1 Runtime',
+            in_array($prefix, ['DB', 'DATABASE', 'MONGODB', 'MSSQL'], true) => '2 Database',
+            in_array($prefix, ['CACHE', 'REDIS', 'VALKEY', 'MEMCACHED'], true) => '3 Cache',
+            default => null,
+        };
     }
 
     /** @return array<string, string> Environment key => names of the selected services that use it. */
