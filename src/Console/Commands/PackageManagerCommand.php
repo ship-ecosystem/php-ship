@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ship\Console\Commands;
 
 use Ship\Docker\ComposeCommand;
+use Ship\Docker\DevelopmentRun;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
 use Symfony\Component\Console\Command\Command;
@@ -25,8 +26,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * `pnpm@latest`, or what's given, such as `pnpm@10`) and records it exactly. npm comes with the
  * project's Node version, so `npm` records that npm's version.
  *
- * Run in the app container, as `ship npm` is: node_modules is usually owned by the container's
- * user, so the host often couldn't remove it. Run with the tool the project already uses, it
+ * Use the running app container when available and its temporary development image before startup.
+ * Run with the tool the project already uses, it
  * removes nothing and only updates the recorded version (e.g. `ship package-manager pnpm@latest`).
  */
 final class PackageManagerCommand extends Command
@@ -41,6 +42,7 @@ final class PackageManagerCommand extends Command
     public function __construct(
         private readonly string $projectRoot,
         private readonly ProcessRunner $runner,
+        private readonly DevelopmentRun $run,
         private readonly string $appService = 'app',
     ) {
         parent::__construct('package-manager');
@@ -113,16 +115,15 @@ final class PackageManagerCommand extends Command
             }
         }
 
-        $exitCode = $this->runner->runInteractive([
-            ...ComposeCommand::execPrefix($this->projectRoot, $this->appService),
-            $this->appService,
-            'sh',
-            '-c',
-            $this->script($tool, $version, $remove),
-        ], $this->projectRoot);
+        $command = ['sh', '-c', $this->script($tool, $version, $remove)];
+        $exitCode = $this->isAppRunning()
+            ? $this->runner->runInteractive([
+                ...ComposeCommand::execPrefix($this->projectRoot, $this->appService), $this->appService, ...$command,
+            ], $this->projectRoot)
+            : $this->run->execute($command, [], $output);
 
         if ($exitCode !== 0) {
-            $output->writeln("<error>ship: switching to {$tool} failed (exit code {$exitCode}). Is the app running? Start it with `ship up`, then run this again.</error>");
+            $output->writeln("<error>ship: switching to {$tool} failed (exit code {$exitCode}).</error>");
 
             return Command::FAILURE;
         }
@@ -146,6 +147,18 @@ final class PackageManagerCommand extends Command
         ));
 
         return Command::SUCCESS;
+    }
+
+    private function isAppRunning(): bool
+    {
+        if (!is_file($this->projectRoot . '/' . ComposeCommand::DEVELOPMENT_COMPOSE_FILE)) {
+            return false;
+        }
+        $services = $this->runner->runQuiet([
+            ...ComposeCommand::baseArgs($this->projectRoot), 'ps', '--services', '--status', 'running',
+        ], $this->projectRoot);
+
+        return in_array($this->appService, explode("\n", $services), true);
     }
 
     /**

@@ -24,7 +24,7 @@ final class ProxyCommandTest extends TestCase
 
         self::assertSame(1, $tester->execute([]));
         self::assertStringContainsString('composer needs the development container', $tester->getDisplay());
-        self::assertStringContainsString('Run `composer` directly in the project directory', $tester->getDisplay());
+        self::assertStringContainsString('Run `ship run composer …`', $tester->getDisplay());
     }
 
     /**

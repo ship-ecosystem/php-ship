@@ -12,7 +12,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * Covers InitCommand::warnAboutMissingReverbPackageIfNeeded(). The registry only contains
+ * Covers InitCommand::warnAboutReverbSetupIfNeeded(). The registry only contains
  * ReverbService, so the picker asks one service question before the version prompts.
  */
 final class InitCommandReverbWarningTest extends TestCase
@@ -45,24 +45,32 @@ final class InitCommandReverbWarningTest extends TestCase
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
         self::assertStringContainsString('laravel/reverb', $output);
-        self::assertStringContainsString('on your host', $output);
-        self::assertStringContainsString('composer require laravel/reverb && php artisan reverb:install', $output);
-        self::assertStringNotContainsString('ship composer require', $output);
+        self::assertStringContainsString('ship reverb:setup', $output);
     }
 
-    public function test_it_stays_quiet_when_the_package_is_already_installed(): void
+    public function test_it_warns_when_the_package_is_installed_but_credentials_are_missing(): void
     {
         mkdir($this->projectRoot . '/vendor/laravel/reverb', recursive: true);
 
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
-        self::assertStringNotContainsString('composer require laravel/reverb', $output);
+        self::assertStringContainsString('ship reverb:setup', $output);
+    }
+
+    public function test_it_stays_quiet_when_reverb_is_already_configured(): void
+    {
+        mkdir($this->projectRoot . '/vendor/laravel/reverb', recursive: true);
+        mkdir($this->projectRoot . '/config');
+        touch($this->projectRoot . '/config/reverb.php');
+        file_put_contents($this->projectRoot . '/.env', "REVERB_APP_ID=123\nREVERB_APP_KEY=sample-key\nREVERB_APP_SECRET=sample-secret\n");
+
+        self::assertStringNotContainsString('ship reverb:setup', $this->runInit('Laravel Reverb (WebSockets)'));
     }
 
     public function test_it_stays_quiet_when_reverb_was_not_selected(): void
     {
         $output = $this->runInit('None');
 
-        self::assertStringNotContainsString('composer require laravel/reverb', $output);
+        self::assertStringNotContainsString('ship reverb:setup', $output);
     }
 }

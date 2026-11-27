@@ -16,9 +16,12 @@ use Ship\Console\Commands\LogsCommand;
 use Ship\Console\Commands\PackageManagerCommand;
 use Ship\Console\Commands\ProxyCommand;
 use Ship\Console\Commands\ReleaseCommand;
+use Ship\Console\Commands\ReverbSetupCommand;
+use Ship\Console\Commands\RunCommand;
 use Ship\Console\Commands\ShellCommand;
 use Ship\Console\Commands\UpCommand;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Docker\DevelopmentRun;
 use Ship\Extensions\ExtensionLoader;
 use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
@@ -62,6 +65,9 @@ final class Application extends SymfonyApplication
         $this->registerCommand(new BuildCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new ReleaseCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new DownCommand($this->projectRoot, $runner));
+        $developmentRun = new DevelopmentRun($this->projectRoot, $runner, $registry);
+        $this->registerCommand(new RunCommand($this->projectRoot, $developmentRun));
+        $this->registerCommand(new ReverbSetupCommand($this->projectRoot, $developmentRun));
         $this->registerCommand(new ExecCommand($this->projectRoot, $runner));
         $this->registerCommand(new ShellCommand($this->projectRoot, $runner));
         $this->registerCommand(new LogsCommand($this->projectRoot, $runner));
@@ -76,7 +82,7 @@ final class Application extends SymfonyApplication
         foreach (PackageManager::TOOLS as $tool) {
             $this->registerCommand(new ProxyCommand($tool, $appServiceName, $tool, $this->projectRoot, $runner, packageManager: $tool));
         }
-        $this->registerCommand(new PackageManagerCommand($this->projectRoot, $runner, $appServiceName));
+        $this->registerCommand(new PackageManagerCommand($this->projectRoot, $runner, $developmentRun, $appServiceName));
 
         foreach ($this->detectFrameworkAdapters() as $adapter) {
             foreach ($adapter->consoleCommands() as $commandName => $binary) {
@@ -98,7 +104,7 @@ final class Application extends SymfonyApplication
     {
         $this->addCommand($command);
 
-        if ($command instanceof ProxyCommand || $command instanceof ExecCommand) {
+        if ($command instanceof ProxyCommand || $command instanceof ExecCommand || $command instanceof RunCommand) {
             $this->forwardingCommands[] = (string) $command->getName();
         }
     }

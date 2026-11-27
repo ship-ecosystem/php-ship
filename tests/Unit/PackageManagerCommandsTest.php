@@ -11,6 +11,7 @@ use Ship\Console\Commands\PackageManagerCommand;
 use Ship\Console\Commands\ProxyCommand;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeFileBuilder;
+use Ship\Docker\DevelopmentRun;
 use Ship\Node\PackageManager;
 use Ship\Node\PackageManagerVersions;
 use Ship\Runtime\ProcessRunner;
@@ -44,6 +45,13 @@ final class PackageManagerCommandsTest extends TestCase
         file_put_contents($this->projectRoot . '/package.json', $json);
     }
 
+    private function packageManagerCommand(): PackageManagerCommand
+    {
+        $runner = new ProcessRunner();
+
+        return new PackageManagerCommand($this->projectRoot, $runner, new DevelopmentRun($this->projectRoot, $runner, new ServiceRegistry([])));
+    }
+
     /**
      * @param \Closure(string): ?string|null $fetch
      */
@@ -74,7 +82,7 @@ final class PackageManagerCommandsTest extends TestCase
     public function test_package_manager_rejects_an_unsupported_tool_and_a_pinned_npm(): void
     {
         $this->packageJson();
-        $tester = new CommandTester(new PackageManagerCommand($this->projectRoot, new ProcessRunner()));
+        $tester = new CommandTester($this->packageManagerCommand());
 
         self::assertSame(1, $tester->execute(['tool' => 'bun']));
         self::assertStringContainsString("isn't a package manager ship supports", $tester->getDisplay());
@@ -85,7 +93,7 @@ final class PackageManagerCommandsTest extends TestCase
 
     public function test_package_manager_needs_a_package_json(): void
     {
-        $tester = new CommandTester(new PackageManagerCommand($this->projectRoot, new ProcessRunner()));
+        $tester = new CommandTester($this->packageManagerCommand());
 
         self::assertSame(1, $tester->execute(['tool' => 'pnpm']));
         self::assertStringContainsString("there's no package.json", $tester->getDisplay());
@@ -100,7 +108,7 @@ final class PackageManagerCommandsTest extends TestCase
         touch($this->projectRoot . '/package-lock.json');
         mkdir($this->projectRoot . '/node_modules');
 
-        $tester = new CommandTester(new PackageManagerCommand($this->projectRoot, new ProcessRunner()));
+        $tester = new CommandTester($this->packageManagerCommand());
         $tester->setInputs(['n']);
         $exitCode = $tester->execute(['tool' => 'pnpm']);
 
@@ -118,7 +126,7 @@ final class PackageManagerCommandsTest extends TestCase
         $this->packageJson();
         touch($this->projectRoot . '/yarn.lock');
 
-        $tester = new CommandTester(new PackageManagerCommand($this->projectRoot, new ProcessRunner()));
+        $tester = new CommandTester($this->packageManagerCommand());
 
         self::assertSame(1, $tester->execute(['tool' => 'npm'], ['interactive' => false]));
         self::assertStringContainsString('Run it again with --yes', $tester->getDisplay());
@@ -131,7 +139,7 @@ final class PackageManagerCommandsTest extends TestCase
      */
     public function test_the_container_script_keeps_a_recorded_version_and_removes_only_the_listed_files(): void
     {
-        $command = new PackageManagerCommand($this->projectRoot, new ProcessRunner());
+        $command = $this->packageManagerCommand();
         $script = new \ReflectionMethod($command, 'script');
 
         self::assertSame(
@@ -149,7 +157,7 @@ final class PackageManagerCommandsTest extends TestCase
      */
     public function test_the_container_script_quotes_for_a_posix_shell(): void
     {
-        $command = new PackageManagerCommand($this->projectRoot, new ProcessRunner());
+        $command = $this->packageManagerCommand();
 
         self::assertSame("'it'\\''s'", (new \ReflectionMethod($command, 'shellQuote'))->invoke(null, "it's"));
     }

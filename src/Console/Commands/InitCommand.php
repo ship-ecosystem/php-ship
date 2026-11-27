@@ -362,7 +362,7 @@ final class InitCommand extends Command
 
         $this->updateEnvFiles($ui, $config);
         $this->warnAboutViteDevServerConfigIfNeeded($ui);
-        $this->warnAboutMissingReverbPackageIfNeeded($ui, $selected);
+        $this->warnAboutReverbSetupIfNeeded($ui, $selected);
 
         $ui->outro('Wrote ship.json and ship/. Run `ship up` to build and start it.');
 
@@ -705,10 +705,10 @@ final class InitCommand extends Command
             $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
         }
         if (($application['descriptions']['APP_KEY'] ?? null) === 'Laravel' && ($current['APP_KEY'] ?? null) === '' && !isset($before[0]['APP_KEY'])) {
-            $ui->info('Run `php artisan key:generate` in the project to set the local APP_KEY.');
+            $ui->info('Run `ship run php artisan key:generate` to set the local APP_KEY.');
         }
         if (($application['descriptions']['SIGNING_KEY'] ?? null) === 'Tempest' && ($current['SIGNING_KEY'] ?? null) === '' && !isset($before[0]['SIGNING_KEY'])) {
-            $ui->info('Run `php tempest key:generate` in the project to set the local SIGNING_KEY.');
+            $ui->info('Run `ship run php tempest key:generate` to set the local SIGNING_KEY.');
         }
         $placeholders = array_filter($productionSettings, static fn (string $value): bool => $value === '');
         if (array_diff_key($placeholders, $before[2]) !== []) {
@@ -799,23 +799,22 @@ final class InitCommand extends Command
     }
 
     /**
-     * The reverb service runs `php artisan reverb:start`, which doesn't exist until
-     * `laravel/reverb` is installed; without it the container crash-loops.
+     * Reverb needs its package and app credentials before the service can start.
      *
      * @param array<string, string> $selected
      */
-    private function warnAboutMissingReverbPackageIfNeeded(Ui $ui, array $selected): void
+    private function warnAboutReverbSetupIfNeeded(Ui $ui, array $selected): void
     {
         if (($selected['broadcasting'] ?? null) !== 'reverb') {
             return;
         }
 
-        if (is_dir($this->projectRoot . '/vendor/laravel/reverb')) {
+        if (is_dir($this->projectRoot . '/vendor/laravel/reverb') && ReverbSetupCommand::isConfigured($this->projectRoot)) {
             return;
         }
 
-        $ui->warning('Install Laravel Reverb on your host from this directory before running `ship up`.');
-        $ui->code('composer require laravel/reverb && php artisan reverb:install');
+        $ui->warning('Set up laravel/reverb and its app credentials before running `ship up`.');
+        $ui->code('ship reverb:setup');
     }
 
     /**

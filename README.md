@@ -247,6 +247,8 @@ release`.
 |---|---|
 | `ship init` | Interactive picker for services (database, cache, runtime, ...); writes `ship.json` and publishes the `ship/` directory. Re-run it after upgrading `ship` to pick up stub changes — see [Adding a service later](#adding-a-service-later). |
 | `ship up` | Regenerates `ship/docker-compose.generated.yml` from `ship.json` and runs `docker compose up --build -d`. Development only — see `ship build`/`ship release` below for production. |
+| `ship run [--env NAME=value] <cmd...>` | Runs a command in a temporary container built from the app's development image. Works after `ship init`, before `ship up`, and removes the container when it exits. |
+| `ship reverb:setup [--without-node]` | Sets up Reverb for Laravel in temporary containers. Uses the project's npm, Yarn or pnpm for Echo unless `--without-node` is given. |
 | `ship build` | Builds every project-owned production image, tagged locally. Needs a real `.env.production` the moment any selected service has a required credential — see that section below. See [Production releases](#production-releases). |
 | `ship release --tag <tag> [--force] [--no-env]` | Builds the same images (re-tagged) and assembles the portable release under `dist/ship/<tag>/`, described by `release.json` ([the ship-release contract](https://github.com/ship-ecosystem/spec/blob/main/docs/release-contract.md)). `--force` replaces an existing release of that tag; `--no-env` leaves `.env.production` out. Needs `name` in `ship.json`. See [Production releases](#production-releases). |
 | `ship down [--volumes]` | `docker compose down`. `--volumes` also deletes named volumes (database/storage data — use with care). |
@@ -260,7 +262,7 @@ release`.
 | `ship composer <args...>` | Proxies to `composer` inside the `app` container. |
 | `ship npm <args...>` | Proxies to `npm` inside the `app` container (e.g. `ship npm run dev`, `ship npm install`). |
 | `ship yarn <args...>` / `ship pnpm <args...>` | Proxies to Yarn or pnpm inside the `app` container, at the version `package.json`'s `packageManager` names. `ship npm`, `ship yarn` and `ship pnpm` each refuse to run in a project that uses another package manager (see [JavaScript package managers](#javascript-package-managers)). |
-| `ship package-manager <npm\|yarn\|pnpm>[@version]` | Switches the project to that package manager, or updates the version it records: removes the other tools' lockfiles and `node_modules` (asking first), records the tool in `packageManager`, and reinstalls. Needs the app running (`ship up`). |
+| `ship package-manager <npm\|yarn\|pnpm>[@version]` | Switches the project's package manager and reinstalls its dependencies. It asks before removing the old lockfiles and `node_modules`. Works before or after `ship up`. |
 | `ship artisan <args...>` | Proxies to `php artisan` inside `app` — only registered when Laravel's `artisan` is detected at the project root. |
 | `ship console <args...>` | Proxies to `php bin/console` inside `app` — only registered when Symfony's `bin/console` is detected at the project root. |
 | `ship tempest <args...>` | Proxies to `php tempest` inside `app` — only registered for a Tempest project (a `tempest` console file and `tempest/framework` in `composer.json`). |
@@ -271,6 +273,26 @@ doesn't need to know about every artisan or console subcommand. That
 includes flags ship has too: `ship pnpm --version` prints pnpm's version and
 `ship artisan migrate --help` shows artisan's help. ship's own options go
 before the command name (`ship -q npm install`).
+
+### Running setup commands before startup
+
+`ship run` uses the same PHP, extensions, Composer and Node tooling as the
+development app. The temporary container mounts the project and passes through
+your terminal and the command's exit status. It starts no other services and
+publishes no ports. Project files and named caches persist after Docker removes
+the container. A Composer `path` repository configured with an absolute Unix
+path is mounted read-only at that path when it points to a local package.
+
+```bash
+ship run composer install
+ship run php artisan key:generate  # when the local APP_KEY is missing
+ship run yarn install             # for a Yarn project
+ship reverb:setup                 # when you selected Laravel Reverb
+ship up
+```
+
+For a command that needs a temporary environment override, pass it before the
+command, for example `ship run --env BROADCAST_CONNECTION=log -- php artisan list`.
 
 ## Services
 
@@ -383,7 +405,7 @@ Silo instance, including ones added through `additionalServices`.
 
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
-| Reverb | Its own `reverb` container + published port, `BROADCAST_CONNECTION=reverb`, server-side `REVERB_HOST=reverb`/`REVERB_PORT`/`REVERB_SCHEME` (Docker DNS — `app` talking to `reverb`), browser-side `VITE_REVERB_HOST=localhost`/`VITE_REVERB_PORT`/`VITE_REVERB_SCHEME` (what Echo in the browser actually connects to) | From the project directory on your host, run `composer require laravel/reverb && php artisan reverb:install` before `ship up`. Laravel's installer generates the app's `REVERB_APP_ID`, `REVERB_APP_KEY`, and `REVERB_APP_SECRET` in `.env`. |
+| Reverb | Its own `reverb` container + published port, `BROADCAST_CONNECTION=reverb`, server-side `REVERB_HOST=reverb`/`REVERB_PORT`/`REVERB_SCHEME`, browser-side `VITE_REVERB_HOST=localhost`/`VITE_REVERB_PORT`/`VITE_REVERB_SCHEME` | Run `ship reverb:setup` before `ship up`. It installs the Composer package if needed, uses Laravel's installers to configure broadcasting and generate missing credentials, and sets up Echo with the project's package manager. Use `--without-node` for backend-only setup. |
 | Centrifugo (`centrifugo`) | Its own `centrifugo` container (the framework-agnostic alternative to Reverb, no app code), published on `127.0.0.1:${CENTRIFUGO_PORT:-8001}` in development with its admin UI (password `${CENTRIFUGO_ADMIN_PASSWORD:-ship}`), server-side `CENTRIFUGO_URL`/`CENTRIFUGO_API_KEY`/`CENTRIFUGO_TOKEN_SECRET`, browser-side `VITE_CENTRIFUGO_URL` | A client: `composer require centrifugal/phpcent` to publish from PHP (its API is `CENTRIFUGO_URL` + `/api`), and `centrifuge` (npm) in the browser, with connection tokens signed using `CENTRIFUGO_TOKEN_SECRET`. On Laravel, a broadcasting driver package if you want `broadcast()`; `BROADCAST_CONNECTION` is left alone. Runs in memory; see [Centrifugo with Redis](#centrifugo-with-redis) for running more than one Centrifugo server. In production `.env.production` must set `CENTRIFUGO_API_KEY`, `CENTRIFUGO_TOKEN_SECRET` and `CENTRIFUGO_ALLOWED_ORIGINS` (space-separated, e.g. `https://example.com`): with no allowed origins Centrifugo refuses every browser |
 
 #### Reverb: a service or a process?
@@ -493,7 +515,7 @@ a deployment tool knows it may supply them.
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
 | php-fpm + nginx (default, no runtime selected) | `app` runs php-fpm behind a `webserver` nginx container, which also serves the built static assets | Nothing |
-| Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | `composer require laravel/octane`, then `php artisan octane:install` inside the container once (downloads the RoadRunner binary if that's the one picked) |
+| Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | Before `ship up`, run `ship run composer require laravel/octane` and `ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. Octane's installer sets up the selected server. |
 
 Swoole 6.2.6 supports PHP through 8.5. For PHP 8.6, choose PHP-FPM,
 RoadRunner, or FrankenPHP.
@@ -543,7 +565,7 @@ one it already uses, and records it in `packageManager`: Yarn's and pnpm's
 current version (a Yarn 1 project stays on Yarn 1), or the npm the project's
 Node version comes with. Choosing a different tool than the project uses
 records the choice, and `ship up` reminds you to finish the switch with
-`ship package-manager`, which needs the container.
+`ship package-manager`. You can finish the switch before starting the stack.
 
 Mixing package managers breaks a project quietly: each reads only its own
 lockfile, and they lay out `node_modules` differently. So ship stops it

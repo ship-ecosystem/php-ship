@@ -17,6 +17,7 @@ use Ship\Extensions\ExtensionLoader;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
 use Ship\Services\ServiceRegistry;
+use Ship\Support\ComposerPackages;
 use Ship\Support\ShipVersion;
 use Ship\Sync\MutagenSync;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -56,6 +57,7 @@ final class UpCommand extends Command
         }
 
         $this->warnAboutStubVersionMismatch($output);
+        $this->warnAboutSetupPrerequisites($config, $output);
 
         // A warning, not a failure: development works, but the production build won't until the
         // project uses one package manager (e.g. after `ship init` chose a new one).
@@ -134,6 +136,21 @@ final class UpCommand extends Command
         }
 
         return $this->ensurePublishedPortsAreBound($output);
+    }
+
+    private function warnAboutSetupPrerequisites(ShipConfig $config, OutputInterface $output): void
+    {
+        if (!is_file($this->projectRoot . '/artisan')) {
+            return;
+        }
+        if (in_array($config->services['runtime'] ?? '', ['octane-swoole', 'octane-roadrunner', 'octane-frankenphp'], true)
+            && !is_dir($this->projectRoot . '/vendor/laravel/octane')
+            && !ComposerPackages::has($this->projectRoot, 'laravel/octane')) {
+            $output->writeln('<comment>ship: Octane needs its Composer package. Set it up with `ship run composer require laravel/octane`.</comment>');
+        }
+        if (($config->services['broadcasting'] ?? '') === 'reverb' && !ReverbSetupCommand::isConfigured($this->projectRoot)) {
+            $output->writeln('<comment>ship: Reverb needs its app configuration and credentials. Set them up with `ship reverb:setup`.</comment>');
+        }
     }
 
     /**
