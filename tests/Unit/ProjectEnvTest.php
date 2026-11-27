@@ -127,6 +127,7 @@ final class ProjectEnvTest extends TestCase
         self::assertStringContainsString('Inside Ship containers, the generated Compose values take priority for settings marked *.', $display);
         self::assertStringNotContainsString('mine', $display);
         self::assertStringNotContainsString('base64:abc', $display);
+        self::assertStringNotContainsString('(empty)', $display);
         self::assertMatchesRegularExpression('/APP_KEY\s+\*{6}\s*$/m', $display);
 
         // .env.example didn't exist: created with every key.

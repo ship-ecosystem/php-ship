@@ -734,7 +734,7 @@ final class InitCommand extends Command
         $rows = [];
         foreach ($settings as $key => $value) {
             $shown = match (true) {
-                $value === '' => '(empty)',
+                $value === '' => '',
                 ProjectEnv::containsCredentials($key, $value) => '******',
                 default => (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $value),
             };
