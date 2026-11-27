@@ -10,6 +10,7 @@ use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\RequiresPhpExtensions;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\DockerignoreGuard;
+use Ship\Docker\EnvFile;
 use Ship\Docker\PhpExtensions;
 use Ship\Docker\ProjectEnv;
 use Ship\Frameworks\Frameworks;
@@ -21,6 +22,7 @@ use Ship\Support\PhpSecurityFloor;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -630,15 +632,22 @@ final class InitCommand extends Command
         return ShipConfig::tryFromFile($this->projectRoot . '/ship.json');
     }
 
-    /**
-     * Adds the settings the chosen services and the framework use to the project's env files,
-     * where they're missing (see ProjectEnv): .env.example and .env with their development values
-     * (.env created from .env.example when there's none), .env.production with the ones a release
-     * can't run without, empty. Points out where a file gives a setting ship fixes another value,
-     * without changing it.
-     */
+    /** Complete the project's env files and show their settings without exposing credentials. */
     private function updateEnvFiles(Ui $ui, ShipConfig $config): void
     {
+        $env = $this->projectRoot . '/.env';
+        $example = $this->projectRoot . '/.env.example';
+        $production = $this->projectRoot . '/.env.production';
+        $paths = [$env, $example, $production];
+        $before = array_map(EnvFile::parse(...), $paths);
+
+        $centrifugoSelected = in_array('centrifugo', $config->services, true) || in_array('centrifugo', array_column($config->additionalServices, 'service'), true);
+        ProjectEnv::syncCentrifugoDefaults($env, $centrifugoSelected);
+        ProjectEnv::syncCentrifugoDefaults($example, $centrifugoSelected);
+
+        if (!is_file($env) && is_file($example)) {
+            copy($example, $env);
+        }
         $development = ProjectEnv::development($config, $this->registry);
         $labels = array_values(array_unique(array_filter(
             array_map(
@@ -647,59 +656,64 @@ final class InitCommand extends Command
             ),
             static fn (?string $label): bool => $label !== null,
         )));
-        $because = 'Added by ship init for ' . implode(', ', $labels);
-        $production = array_fill_keys(ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters), '');
+        self::addMissingEnvSettings($env, $development, 'Added by ship init for ' . implode(', ', $labels));
+        self::addMissingEnvSettings($example, ProjectEnv::example(EnvFile::parse($env), $development), 'Added by ship init from the project environment');
+        $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
+        self::addMissingEnvSettings($production, array_fill_keys($required, ''), 'Required by a release (ship init)');
+        EnvFile::organize($example);
+        EnvFile::organize($production);
+
         $fixed = ProjectEnv::fixed($config, $this->registry);
-        $existing = [];
-        $added = [];
         $hasOverrides = false;
-
-        foreach (['.env.example' => $development, '.env' => $development, '.env.production' => $production] as $file => $settings) {
-            $path = $this->projectRoot . '/' . $file;
-            $isProduction = $file === '.env.production';
-            $repaired = !$isProduction && ProjectEnv::repairLegacyCentrifugoPort($path);
-            $missing = ProjectEnv::missingFrom($path, array_keys($settings));
-
-            if ($file === '.env' && $development !== [] && !is_file($path)) {
-                $example = $this->projectRoot . '/.env.example';
-                copy($example, $path);
-            } else {
-                ProjectEnv::append(
-                    $path,
-                    $isProduction ? 'Required by a release (ship init): fill these in before `ship release`' : $because,
-                    array_intersect_key($settings, array_flip($missing)),
-                );
-            }
-
-            $conflicts = ProjectEnv::conflicts($path, $fixed);
-            $hasOverrides = $hasOverrides || $conflicts !== [];
-            $newKeys = $repaired ? ['CENTRIFUGO_PORT', ...$missing] : $missing;
-            foreach (array_unique([...array_keys($settings), ...array_keys($conflicts), ...$newKeys]) as $key) {
-                $label = $key . (isset($conflicts[$key]) ? ' *' : '');
-                if (in_array($key, $newKeys, true)) {
-                    $added[$file][] = $label;
-                } else {
-                    $existing[$file][] = $label;
-                }
-            }
-        }
-
-        foreach (['Existing environment settings' => $existing, 'Added environment settings' => $added] as $title => $files) {
-            if ($files !== []) {
-                $ui->info($title);
-                $ui->table(['File', 'Settings'], array_map(
-                    static fn (string $file, array $keys): array => [$file, wordwrap(implode(', ', $keys), 52)],
-                    array_keys($files),
-                    $files,
-                ));
-            }
+        foreach ($paths as $index => $path) {
+            $hasOverrides = self::showEnvSettings($ui, $path, $before[$index], $fixed) || $hasOverrides;
         }
         if ($hasOverrides) {
             $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
         }
-        if (isset($added['.env.production'])) {
+        if ($required !== [] && array_diff($required, array_keys($before[2])) !== []) {
             $ui->info('Fill in the new .env.production settings before running `ship release`.');
         }
+    }
+
+    /** @param array<string, string> $settings */
+    private static function addMissingEnvSettings(string $path, array $settings, string $comment): void
+    {
+        $missing = ProjectEnv::missingFrom($path, array_keys($settings));
+        ProjectEnv::append($path, $comment, array_intersect_key($settings, array_flip($missing)));
+        if (!is_file($path)) {
+            touch($path);
+        }
+    }
+
+    /**
+     * @param array<string, string> $before
+     * @param array<string, string> $fixed
+     */
+    private static function showEnvSettings(Ui $ui, string $path, array $before, array $fixed): bool
+    {
+        $settings = EnvFile::parse($path);
+        $conflicts = ProjectEnv::conflicts($path, $fixed);
+        ksort($settings, SORT_STRING);
+        $rows = [];
+        foreach ($settings as $key => $value) {
+            $shown = match (true) {
+                $value === '' => '(empty)',
+                ProjectEnv::containsCredentials($key, $value) => '(hidden)',
+                default => (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $value),
+            };
+            $added = !array_key_exists($key, $before);
+            $row = [$key . (isset($conflicts[$key]) ? ' *' : ''), mb_strimwidth($shown, 0, 48, '…'), $added ? 'Added' : ''];
+            $rows[] = array_map(static function (string $cell) use ($added): string {
+                $escaped = OutputFormatter::escape($cell);
+
+                return $added ? "<fg=green>{$escaped}</>" : $escaped;
+            }, $row);
+        }
+        $ui->info(basename($path));
+        $ui->table(['Key', 'Current value', 'Status'], $rows);
+
+        return $conflicts !== [];
     }
 
     /**

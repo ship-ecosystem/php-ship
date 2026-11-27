@@ -4,12 +4,85 @@ declare(strict_types=1);
 
 namespace Ship\Docker;
 
-/**
- * A plain KEY=VALUE reader for `.env`/`.env.production`. Not a full dotenv implementation: no
- * variable interpolation and no multiline values.
- */
+/** Reads dotenv assignments without expanding variable references. */
 final class EnvFile
 {
+    private const ASSIGNMENT = '/^\h*(?:export\h+)?([A-Za-z_][A-Za-z0-9_.-]*)\h*=\h*(.*)$/D';
+
+    /** Sort ordinary dotenv assignments without changing how their references resolve. */
+    public static function organize(string $path): void
+    {
+        $contents = (string) file_get_contents($path);
+        $newline = str_contains($contents, "\r\n") ? "\r\n" : "\n";
+        $bom = str_starts_with($contents, "\xEF\xBB\xBF") ? "\xEF\xBB\xBF" : '';
+        $lines = explode($newline, substr($contents, strlen($bom)));
+        $records = [];
+        $values = [];
+        $pending = [];
+        $preamble = [];
+
+        foreach ($lines as $line) {
+            if (trim($line) === '' || str_starts_with(ltrim($line), '#')) {
+                $pending[] = $line;
+                continue;
+            }
+            if (preg_match(self::ASSIGNMENT, $line, $match) !== 1) {
+                return;
+            }
+            [, $key, $value] = $match;
+            // Reordering duplicate assignments or multiline values can change their meaning.
+            if (isset($records[$key]) || str_ends_with(rtrim($value), '\\')
+                || (self::isQuoted($value) && self::closingQuote($value) === false)) {
+                return;
+            }
+            if ($records === []) {
+                foreach ($pending as $index => $comment) {
+                    if (trim($comment) === '') {
+                        $preamble = array_slice($pending, 0, $index + 1);
+                    }
+                }
+                $pending = array_slice($pending, count($preamble));
+            }
+            $records[$key] = [...$pending, $line];
+            $values[$key] = $value;
+            $pending = [];
+        }
+
+        $positions = array_flip(array_keys($records));
+        $before = [];
+        foreach ($values as $key => $value) {
+            preg_match_all('/\$\{?([A-Za-z_][A-Za-z0-9_]*)/', $value, $references);
+            foreach ($references[1] as $reference) {
+                if (!isset($positions[$reference]) || $reference === $key) {
+                    continue;
+                }
+                [$first, $last] = $positions[$reference] < $positions[$key] ? [$reference, $key] : [$key, $reference];
+                $before[$last][$first] = true;
+            }
+        }
+
+        ksort($records, SORT_STRING);
+        $ordered = $preamble;
+        $emit = static function (string $key) use (&$emit, &$records, &$ordered, $before): void {
+            if (!isset($records[$key])) {
+                return;
+            }
+            foreach (array_keys($before[$key] ?? []) as $dependency) {
+                $emit($dependency);
+            }
+            array_push($ordered, ...$records[$key]);
+            unset($records[$key]);
+        };
+        foreach (array_keys($records) as $key) {
+            $emit($key);
+        }
+
+        $updated = $bom . implode($newline, [...$ordered, ...$pending]);
+        if ($updated !== $contents) {
+            file_put_contents($path, $updated);
+        }
+    }
+
     /**
      * @return array<string, string>
      */
@@ -22,53 +95,37 @@ final class EnvFile
         $values = [];
 
         $lines = file($path, FILE_IGNORE_NEW_LINES);
+        if ($lines === false) {
+            return [];
+        }
+        $count = count($lines);
 
-        foreach ($lines === false ? [] : $lines as $index => $line) {
+        for ($index = 0; $index < $count; $index++) {
+            $line = $lines[$index];
             // Strip a UTF-8 BOM, which would otherwise become part of the first key.
             if ($index === 0) {
                 $line = preg_replace('/^\xEF\xBB\xBF/', '', $line) ?? $line;
             }
 
-            $line = trim($line);
-
-            if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
+            if (preg_match(self::ASSIGNMENT, rtrim($line), $match) !== 1) {
                 continue;
             }
 
-            [$key, $value] = explode('=', $line, 2);
-            // Accept `export KEY=value`.
-            $key = (string) preg_replace('/^export\s+/', '', trim($key));
-            $value = trim($value);
-
+            [, $key, $value] = $match;
             // A trailing ` # comment` is stripped from an unquoted value. For a quoted value,
             // the closing quote ends the value and anything after it is dropped.
-            if ($value !== '' && $value[0] === '"') {
-                // Scan for the closing quote, skipping backslash-escaped characters.
-                // Single-quoted values have no escapes and use the plain strpos() below.
-                $closing = null;
-                $length = strlen($value);
-
-                for ($i = 1; $i < $length; $i++) {
-                    if ($value[$i] === '\\' && $i + 1 < $length) {
-                        $i++;
-                        continue;
-                    }
-
-                    if ($value[$i] === '"') {
-                        $closing = $i;
-                        break;
-                    }
+            if (self::isQuoted($value)) {
+                $quoted = $value;
+                $closing = self::closingQuote($quoted);
+                while ($closing === false && $index + 1 < $count) {
+                    $quoted .= "\n" . $lines[++$index];
+                    $closing = self::closingQuote($quoted);
                 }
-
-                // An unterminated quote leaves the raw value as it is.
-                if ($closing !== null) {
-                    $value = (string) preg_replace('/\\\\(["\\\\])/', '$1', substr($value, 1, $closing - 1));
-                }
-            } elseif ($value !== '' && $value[0] === "'") {
-                $closing = strpos($value, "'", 1);
-
                 if ($closing !== false) {
-                    $value = substr($value, 1, $closing - 1);
+                    $value = substr($quoted, 1, $closing - 1);
+                    if ($quoted[0] === '"') {
+                        $value = (string) preg_replace('/\\\\(["\\\\])/', '$1', $value);
+                    }
                 }
             } else {
                 $hashPos = strpos($value, ' #');
@@ -78,11 +135,32 @@ final class EnvFile
                 }
             }
 
-            if ($key !== '') {
-                $values[$key] = $value;
-            }
+            $values[$key] = $value;
         }
 
         return $values;
+    }
+
+    private static function isQuoted(string $value): bool
+    {
+        return str_starts_with($value, '"') || str_starts_with($value, "'");
+    }
+
+    private static function closingQuote(string $value): int|false
+    {
+        if ($value[0] === "'") {
+            return strpos($value, "'", 1);
+        }
+
+        $length = strlen($value);
+        for ($index = 1; $index < $length; $index++) {
+            if ($value[$index] === '\\') {
+                $index++;
+            } elseif ($value[$index] === '"') {
+                return $index;
+            }
+        }
+
+        return false;
     }
 }

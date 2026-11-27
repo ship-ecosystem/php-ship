@@ -199,26 +199,23 @@ vendor/bin/ship down
   comma-separated (the hint lists the ones on this machine);
 - the PHP and Node.js versions and the JavaScript package manager,
 
-and ends with a summary. It then adds the settings your choices use to the
-project's env files, where they're missing. The summary lists existing and
-added settings by file. An asterisk marks settings where the generated Compose
-value takes precedence inside the containers.
+and ends with a summary. Each env file gets a table with its current values.
+New keys are marked **Added** and shown in green in a color terminal.
+Credential values are hidden. An asterisk marks settings where the generated
+Compose value takes precedence inside the containers.
 
-- `.env.example` and `.env`: every setting the chosen services pass to the
-  app (`DB_HOST`, `DB_PASSWORD`, `REDIS_HOST`, …) with the development value
-  ship uses — a value built from others, such as SQL Server's `DB_URL`, as
-  references (`"…${DB_PASSWORD}…"`), so it follows them. `.env.example` is
-  created if there's none, and `.env` as its copy;
-- `.env.production`: the settings a release can't run without (the
-  services' passwords, the framework's own such as `APP_KEY`), **empty**, for
-  you to fill in — a release still refuses until you do.
+- `.env` gets the selected services' development defaults where keys are
+  missing. If `.env` is missing and `.env.example` exists, Ship starts with a copy.
+- `.env.example` includes the keys from `.env`, with known defaults such as
+  service hostnames. Other new keys are added as empty placeholders.
+- `.env.production` gets empty placeholders for any missing settings a release
+  requires, including service passwords and framework settings such as `APP_KEY`.
 
-Only missing keys are added (a commented-out one counts as missing), at the
-end of the file under a `# Added by ship init …` line; nothing is changed or
-removed. Where a file gives a setting ship fixes another value (`.env`'s
-`DB_CONNECTION=sqlite` while you chose PostgreSQL), it says so: inside the
-containers ship's value wins, and the file's only applies to commands run
-outside them. `ship config:test` reports the same things as warnings. Re-run it any time: every question
+Ship keeps existing values and sorts `.env.example` and `.env.production` by
+key where it can preserve dotenv behavior. A commented-out key counts as
+missing. If you deselect Centrifugo, Ship removes its old generated browser
+URL and any unused generated port. `ship config:test` reports missing service
+settings and Compose overrides as warnings. Re-run init any time. Every question
 starts at the project's current setting, so pressing Enter keeps it. The
 instances and processes ship.json already has are listed, ticked: untick one
 to remove it (an instance's data volume stays until you delete it), and to

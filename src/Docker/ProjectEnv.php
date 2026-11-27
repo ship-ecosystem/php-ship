@@ -16,19 +16,19 @@ use Ship\Services\ServiceRegistry;
  * The settings the project's services use, kept visible in its env files (`ship init` adds what's
  * missing; `ship config:test` reports it):
  *
- * - .env and .env.example: every setting a service passes to the app, with the development value
- *   ship uses. A fixed value (DB_HOST=postgres) is what the containers get whatever .env says; a
- *   value that follows .env (`${DB_PASSWORD:-secret}`) is written as its default; one built from
- *   others (SQL Server's DB_URL) as a reference (`"...${DB_PASSWORD}..."`), which the frameworks'
- *   dotenv readers expand, so it can't go stale.
+ * - .env: the selected services' development defaults, including any references they need.
+ * - .env.example: the development keys, with safe defaults supplied by Ship.
  * - .env.production: the settings a release can't run without (the services' credentials, the
  *   framework's own), empty: a release still refuses until they're filled in.
  *
- * Only missing keys are added, at the end, under a comment saying why; nothing is changed or
- * removed. A key that's only commented out counts as missing.
+ * Existing values are kept. A key that's only commented out counts as missing.
  */
 final class ProjectEnv
 {
+    private const GENERATED_CENTRIFUGO_PORT = 'CENTRIFUGO_PORT=8001';
+    private const GENERATED_CENTRIFUGO_URL = 'VITE_CENTRIFUGO_URL="ws://localhost:${CENTRIFUGO_PORT}/connection/websocket"';
+    private const GENERATED_MARKER = ' # Added by ship init';
+
     /**
      * The development settings: key => the value to write.
      *
@@ -54,18 +54,83 @@ final class ProjectEnv
         return $values;
     }
 
-    /** Fill in the missing default before the URL written by older versions of `ship init`. */
-    public static function repairLegacyCentrifugoPort(string $path): bool
+    /** Repair or retire only Ship's generated port and browser URL. */
+    public static function syncCentrifugoDefaults(string $path, bool $selected): void
     {
-        if (!is_file($path) || self::missingFrom($path, ['CENTRIFUGO_PORT']) === []) {
-            return false;
+        if (!is_file($path)) {
+            return;
         }
 
         $contents = (string) file_get_contents($path);
-        $pattern = '~(^\# Added by ship init for [^\r\n]*(?:\R[A-Z][A-Z0-9_]*=[^\r\n]*)*?)(\R)(VITE_CENTRIFUGO_URL="ws://localhost:\$\{CENTRIFUGO_PORT\}/connection/websocket")(?=\R|\z)~m';
-        $updated = preg_replace($pattern, '${1}${2}CENTRIFUGO_PORT=8001${2}${3}', $contents, 1);
+        $lines = explode("\n", $contents);
+        $urls = [];
+        $ports = [];
+        $generatedBlock = false;
+        foreach ($lines as $index => $line) {
+            $line = rtrim($line, "\r");
+            if (preg_match('/^[A-Z][A-Z0-9_]*=/', $line) !== 1) {
+                $generatedBlock = str_starts_with($line, '# Added by ship init for ');
+                continue;
+            }
+            $marked = str_ends_with($line, self::GENERATED_MARKER);
+            if (!$generatedBlock && !$marked) {
+                continue;
+            }
+            $assignment = $marked ? substr($line, 0, -strlen(self::GENERATED_MARKER)) : $line;
+            if ($assignment === self::GENERATED_CENTRIFUGO_URL) {
+                $urls[] = $index;
+            } elseif ($assignment === self::GENERATED_CENTRIFUGO_PORT) {
+                $ports[] = $index;
+            } else {
+                continue;
+            }
+            if ($selected) {
+                $lines[$index] = $assignment . self::GENERATED_MARKER . (str_ends_with($lines[$index], "\r") ? "\r" : '');
+            }
+        }
 
-        return $updated !== null && $updated !== $contents && file_put_contents($path, $updated) !== false;
+        if ($selected && $urls !== [] && self::missingFrom($path, ['CENTRIFUGO_PORT']) !== []) {
+            $ending = str_ends_with($lines[$urls[0]], "\r") ? "\r" : '';
+            array_splice($lines, $urls[0], 0, [self::GENERATED_CENTRIFUGO_PORT . self::GENERATED_MARKER . $ending]);
+        }
+        if (!$selected) {
+            foreach ($urls as $index) {
+                unset($lines[$index]);
+            }
+            // A project's custom URL may still use the old default port.
+            if (preg_match('/^\h*[^#\s][^\r\n]*\$\{?CENTRIFUGO_PORT\b/m', implode("\n", $lines)) !== 1) {
+                foreach ($ports as $index) {
+                    unset($lines[$index]);
+                }
+            }
+        }
+
+        $updated = implode("\n", $lines);
+        if ($updated !== $contents) {
+            file_put_contents($path, $updated);
+        }
+    }
+
+    /**
+     * @param array<string, string> $current
+     * @param array<string, string> $defaults
+     * @return array<string, string>
+     */
+    public static function example(array $current, array $defaults): array
+    {
+        // Keep project-specific values in .env. Use only Ship's safe defaults in the template.
+        $settings = array_fill_keys(array_keys($current), '');
+        foreach ($defaults as $key => $value) {
+            $settings[$key] = self::containsCredentials($key, $value) ? '' : $value;
+        }
+
+        return $settings;
+    }
+
+    public static function containsCredentials(string $key, string $value): bool
+    {
+        return preg_match('/(?:^|_)(?:KEY|PASSWORD|PASSWD|PWD|PASS|SECRET|TOKEN|CREDENTIALS?|AUTH|DSN)(?:_|$)/i', $key) === 1
+            || preg_match('~://[^/?#]+@|[?&](?:token|secret|password|api[_-]?key)=~i', $value) === 1;
     }
 
     /**
@@ -149,16 +214,19 @@ final class ProjectEnv
         }
 
         $existing = is_file($path) ? (string) file_get_contents($path) : '';
-        $block = '# ' . $comment . "\n";
+        $newline = str_contains($existing, "\r\n") ? "\r\n" : "\n";
+        $block = '# ' . $comment . $newline;
         foreach ($entries as $key => $value) {
-            $block .= $key . '=' . self::quote($value) . "\n";
+            $assignment = $key . '=' . self::quote($value);
+            $marked = in_array($assignment, [self::GENERATED_CENTRIFUGO_PORT, self::GENERATED_CENTRIFUGO_URL], true);
+            $block .= $assignment . ($marked ? self::GENERATED_MARKER : '') . $newline;
         }
 
         $separator = match (true) {
             $existing === '' => '',
-            str_ends_with($existing, "\n\n") => '',
-            str_ends_with($existing, "\n") => "\n",
-            default => "\n\n",
+            str_ends_with($existing, $newline . $newline) => '',
+            str_ends_with($existing, $newline) => $newline,
+            default => $newline . $newline,
         };
 
         file_put_contents($path, $existing . $separator . $block);
@@ -190,10 +258,50 @@ final class ProjectEnv
 
             // A service that runs only in development still sets its settings there (Mailpit's
             // MAIL_HOST): .env is development's file.
-            $variables += $service->environmentVariables($instanceName);
+            $environment = $service->environmentVariables($instanceName);
+            if ($config->serviceNames !== []) {
+                foreach (array_keys($service->composeFragment(ShipEnvironment::Development, $instanceName)) as $name) {
+                    $renamed = $config->serviceNames[$name] ?? $name;
+                    if ($renamed !== $name) {
+                        $environment = self::renameHostnameReferences($environment, $name, $renamed);
+                    }
+                }
+            }
+            $variables += $environment;
         }
 
         return $variables;
+    }
+
+    /**
+     * Renames a service's hostname inside its own env vars. Only keys ending in "_HOST",
+     * "_ENDPOINT", "_URI" or "_URL" are touched: driver identifiers such as DB_CONNECTION=mysql or
+     * CACHE_STORE=redis merely share the compose name and must not change. Within a matching key,
+     * only the bare name, or the name before the port in a URL ("://name:", or "@name:" after
+     * credentials, as in MONGODB_URI and SQL Server's DB_URL), is replaced.
+     *
+     * @param array<string, string> $env
+     * @return array<string, string>
+     */
+    public static function renameHostnameReferences(array $env, string $oldName, string $newName): array
+    {
+        $replacements = [
+            "://{$oldName}:" => "://{$newName}:",
+            "@{$oldName}:" => "@{$newName}:",
+        ];
+
+        foreach ($env as $key => $value) {
+            $isAddress = str_ends_with($key, '_HOST') || str_ends_with($key, '_ENDPOINT')
+                || str_ends_with($key, '_URI') || str_ends_with($key, '_URL');
+
+            if (!$isAddress) {
+                continue;
+            }
+
+            $env[$key] = $value === $oldName ? $newName : strtr($value, $replacements);
+        }
+
+        return $env;
     }
 
     /**

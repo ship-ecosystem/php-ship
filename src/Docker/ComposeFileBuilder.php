@@ -273,7 +273,7 @@ final class ComposeFileBuilder
             $newName = $serviceNames[$name] ?? $name;
 
             if ($newName !== $name) {
-                $env = $this->renameHostnameReferences($env, $name, $newName);
+                $env = ProjectEnv::renameHostnameReferences($env, $name, $newName);
             }
 
             $serviceFragment['networks'] ??= ['ship'];
@@ -339,37 +339,6 @@ final class ComposeFileBuilder
         }
 
         return $services;
-    }
-
-    /**
-     * Renames a service's hostname inside its own env vars. Only keys ending in "_HOST",
-     * "_ENDPOINT", "_URI" or "_URL" are touched: driver identifiers such as DB_CONNECTION=mysql or
-     * CACHE_STORE=redis merely share the compose name and must not change. Within a matching key,
-     * only the bare name, or the name before the port in a URL ("://name:", or "@name:" after
-     * credentials, as in MONGODB_URI and SQL Server's DB_URL), is replaced.
-     *
-     * @param array<string, string> $env
-     * @return array<string, string>
-     */
-    private function renameHostnameReferences(array $env, string $oldName, string $newName): array
-    {
-        $replacements = [
-            "://{$oldName}:" => "://{$newName}:",
-            "@{$oldName}:" => "@{$newName}:",
-        ];
-
-        foreach ($env as $key => $value) {
-            $isAddress = str_ends_with($key, '_HOST') || str_ends_with($key, '_ENDPOINT')
-                || str_ends_with($key, '_URI') || str_ends_with($key, '_URL');
-
-            if (!$isAddress) {
-                continue;
-            }
-
-            $env[$key] = $value === $oldName ? $newName : strtr($value, $replacements);
-        }
-
-        return $env;
     }
 
     /**
