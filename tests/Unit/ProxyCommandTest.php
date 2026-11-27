@@ -13,9 +13,20 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Tester\CommandTester;
 
 final class ProxyCommandTest extends TestCase
 {
+    public function test_composer_explains_how_to_install_dependencies_before_the_first_up(): void
+    {
+        $root = sys_get_temp_dir() . '/ship-proxy-' . bin2hex(random_bytes(8));
+        $tester = new CommandTester(new ProxyCommand('composer', 'app', 'composer', $root, new ProcessRunner()));
+
+        self::assertSame(1, $tester->execute([]));
+        self::assertStringContainsString('composer needs the development container', $tester->getDisplay());
+        self::assertStringContainsString('Run `composer` directly in the project directory', $tester->getDisplay());
+    }
+
     /**
      * A flag meant for the proxied binary, like "-m", must reach it intact.
      */

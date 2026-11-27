@@ -32,8 +32,6 @@ final class InitCommand extends Command
     /** The "None" choice of a service menu. */
     private const NONE = '__none__';
 
-    private const NAMED_INSTANCES = '__named_instances__';
-
     private const PACKAGE_MANAGERS = ['npm' => 'npm', 'yarn' => 'Yarn', 'pnpm' => 'pnpm'];
 
     private readonly PackageManagerVersions $packageManagerVersions;
@@ -111,9 +109,6 @@ final class InitCommand extends Command
         foreach (array_keys($offered) as $group) {
             $kindChoices[$group] = $this->groups()[$group][0];
         }
-        if ($instanceChoices !== []) {
-            $kindChoices[self::NAMED_INSTANCES] = 'Named service instances';
-        }
 
         $minimumPhp = Frameworks::minimumPhp($this->projectRoot, $this->extensionFrameworkAdapters);
         $defaultPhp = $existing->phpVersion ?? ShipConfig::DEFAULT_PHP_VERSION;
@@ -175,8 +170,7 @@ final class InitCommand extends Command
 
         $form = $form
             ->addIf(
-                static fn (array $answers): bool => $existingInstances !== [] || ($instanceChoices !== []
-                    && (self::selectedServices($answers) !== [] || in_array(self::NAMED_INSTANCES, $answers['kinds'] ?? [], true))),
+                $instanceChoices !== [] || $existingInstances !== [],
                 // Going back to it keeps the instances added before (it then asks to add another).
                 fn (array $answers, mixed $previous): array => $this->promptForAdditionalInstances(
                     $ui,
@@ -654,50 +648,57 @@ final class InitCommand extends Command
             static fn (?string $label): bool => $label !== null,
         )));
         $because = 'Added by ship init for ' . implode(', ', $labels);
+        $production = array_fill_keys(ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters), '');
+        $fixed = ProjectEnv::fixed($config, $this->registry);
+        $existing = [];
         $added = [];
+        $hasOverrides = false;
 
-        $example = $this->projectRoot . '/.env.example';
-        $env = $this->projectRoot . '/.env';
-        if ($development !== []) {
-            foreach ([$example, $env] as $path) {
-                if ($path === $env && !is_file($env)) {
-                    copy($example, $env);
-                    $added[] = 'Created .env from .env.example.';
-                    continue;
-                }
+        foreach (['.env.example' => $development, '.env' => $development, '.env.production' => $production] as $file => $settings) {
+            $path = $this->projectRoot . '/' . $file;
+            $isProduction = $file === '.env.production';
+            $repaired = !$isProduction && ProjectEnv::repairLegacyCentrifugoPort($path);
+            $missing = ProjectEnv::missingFrom($path, array_keys($settings));
 
-                $missing = ProjectEnv::missingFrom($path, array_keys($development));
-                if ($missing !== []) {
-                    $created = !is_file($path);
-                    ProjectEnv::append($path, $because, array_intersect_key($development, array_flip($missing)));
-                    $added[] = sprintf('%s %s: %s.', $created ? 'Created' : 'Added to', basename($path), implode(', ', $missing));
+            if ($file === '.env' && $development !== [] && !is_file($path)) {
+                $example = $this->projectRoot . '/.env.example';
+                copy($example, $path);
+            } else {
+                ProjectEnv::append(
+                    $path,
+                    $isProduction ? 'Required by a release (ship init): fill these in before `ship release`' : $because,
+                    array_intersect_key($settings, array_flip($missing)),
+                );
+            }
+
+            $conflicts = ProjectEnv::conflicts($path, $fixed);
+            $hasOverrides = $hasOverrides || $conflicts !== [];
+            $newKeys = $repaired ? ['CENTRIFUGO_PORT', ...$missing] : $missing;
+            foreach (array_unique([...array_keys($settings), ...array_keys($conflicts), ...$newKeys]) as $key) {
+                $label = $key . (isset($conflicts[$key]) ? ' *' : '');
+                if (in_array($key, $newKeys, true)) {
+                    $added[$file][] = $label;
+                } else {
+                    $existing[$file][] = $label;
                 }
             }
         }
 
-        $production = $this->projectRoot . '/.env.production';
-        $required = ProjectEnv::missingFrom($production, ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters));
-        if ($required !== []) {
-            $created = !is_file($production);
-            ProjectEnv::append($production, 'Required by a release (ship init): fill these in before `ship release`', array_fill_keys($required, ''));
-            $added[] = sprintf('%s .env.production, empty for you to fill in: %s.', $created ? 'Created' : 'Added to', implode(', ', $required));
-        }
-
-        foreach ($added as $line) {
-            $ui->info($line);
-        }
-
-        $fixed = ProjectEnv::fixed($config, $this->registry);
-        foreach ([$example, $env, $production] as $path) {
-            $conflicts = ProjectEnv::conflicts($path, $fixed);
-            if ($conflicts !== []) {
-                $ui->note(sprintf(
-                    '%s sets %s, but ship\'s containers use %s. Inside them ship\'s value wins; the file\'s only applies to commands run outside ship.',
-                    basename($path),
-                    implode(', ', array_map(static fn (string $key, array $values): string => "{$key}={$values[0]}", array_keys($conflicts), $conflicts)),
-                    implode(', ', array_map(static fn (string $key, array $values): string => "{$key}={$values[1]}", array_keys($conflicts), $conflicts)),
+        foreach (['Existing environment settings' => $existing, 'Added environment settings' => $added] as $title => $files) {
+            if ($files !== []) {
+                $ui->info($title);
+                $ui->table(['File', 'Settings'], array_map(
+                    static fn (string $file, array $keys): array => [$file, wordwrap(implode(', ', $keys), 52)],
+                    array_keys($files),
+                    $files,
                 ));
             }
+        }
+        if ($hasOverrides) {
+            $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
+        }
+        if (isset($added['.env.production'])) {
+            $ui->info('Fill in the new .env.production settings before running `ship release`.');
         }
     }
 
@@ -750,11 +751,8 @@ final class InitCommand extends Command
             return;
         }
 
-        $ui->warning(
-            'Reverb was selected but `laravel/reverb` isn\'t installed yet. The reverb container will '
-            . 'fail to start until you run:'
-        );
-        $ui->code("ship composer require laravel/reverb\nship artisan install:broadcasting");
+        $ui->warning('Install Laravel Reverb on your host from this directory before running `ship up`.');
+        $ui->code('composer require laravel/reverb && php artisan reverb:install');
     }
 
     /**

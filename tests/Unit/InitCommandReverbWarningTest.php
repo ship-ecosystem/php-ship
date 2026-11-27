@@ -45,7 +45,9 @@ final class InitCommandReverbWarningTest extends TestCase
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
         self::assertStringContainsString('laravel/reverb', $output);
-        self::assertStringContainsString('composer require laravel/reverb', $output);
+        self::assertStringContainsString('on your host', $output);
+        self::assertStringContainsString('composer require laravel/reverb && php artisan reverb:install', $output);
+        self::assertStringNotContainsString('ship composer require', $output);
     }
 
     public function test_it_stays_quiet_when_the_package_is_already_installed(): void

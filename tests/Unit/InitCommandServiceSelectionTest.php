@@ -475,7 +475,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $command = new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults()));
         $tester = new CommandTester($command);
-        $tester->setInputs(['', 'None', '', 'no', '', '', '', '8.1', '8.4']);
+        $tester->setInputs(['', 'None', 'no', 'Use only the app', 'no', '', '', '', '8.1', '8.4']);
         $tester->execute([]);
 
         self::assertStringContainsString('past end of life', $tester->getDisplay());
@@ -516,13 +516,14 @@ final class InitCommandServiceSelectionTest extends TestCase
     public function test_only_the_app_name_is_prompted_when_no_optional_services_are_selected(): void
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults())));
-        $tester->setInputs(['billing', 'None', 'Use only the app', 'no', '', '', 'proxy', '8.4', '24']);
+        $tester->setInputs(['billing', 'None', 'no', 'Use only the app', 'no', '', '', 'proxy', '8.4', '24']);
 
         self::assertSame(0, $tester->execute([]));
         $display = $tester->getDisplay();
         self::assertStringContainsString('Set up this project with just the app?', $display);
         self::assertStringContainsString('Choose services', $display);
-        self::assertStringNotContainsString('Add a named service instance?', $display);
+        self::assertStringContainsString('Add a named service instance?', $display);
+        self::assertStringNotContainsString('Named service instances', $display);
         self::assertStringContainsString('App service name [app]', $display);
         self::assertStringContainsString('default "app" if you are unsure', $display);
         self::assertStringContainsString('"billing-app"', $display);
@@ -535,7 +536,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults())));
         $tester->setInputs([
-            'billing', 'Database', 'None', 'Choose services',
+            'billing', 'Database', 'None', 'no', 'Choose services',
             'Message broker', 'RabbitMQ', 'no', 'no', '', '', '', '', '', '8.4', '24',
         ]);
 
@@ -558,7 +559,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     public function test_a_name_the_schema_rejects_is_asked_again(): void
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults())));
-        $tester->setInputs(['My.App', 'my-app', 'None', '', 'no', '', '', '', '8.4']);
+        $tester->setInputs(['My.App', 'my-app', 'None', 'no', 'Use only the app', 'no', '', '', '', '8.4']);
         $tester->execute([]);
 
         self::assertStringContainsString('Lowercase letters and digits', $tester->getDisplay());
@@ -572,7 +573,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     public function test_named_instances_can_be_selected_without_a_primary_service(): void
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults())));
-        $tester->setInputs(['', 'Named service instances', 'yes', 'Database', 'MySQL', 'analytics', 'no', 'no', '', '', '', '', '', '8.4']);
+        $tester->setInputs(['', 'None', 'yes', 'Database', 'MySQL', 'analytics', 'no', 'no', '', '', '', '', '', '8.4']);
         $tester->execute([]);
 
         self::assertStringContainsString('Add a named service instance?', $tester->getDisplay());
@@ -625,7 +626,7 @@ final class InitCommandServiceSelectionTest extends TestCase
         $registry = new ServiceRegistry([new PostgresService(), $single, $extension]);
         $tester = new CommandTester(new InitCommand($this->projectRoot, $registry));
         $tester->setInputs([
-            '', 'Named service instances', 'yes', 'Database', 'PostgreSQL', 'reports',
+            '', 'None', 'yes', 'Database', 'PostgreSQL', 'reports',
             'yes', 'telemetry', 'Event collector', 'logs', 'no',
         ]);
 

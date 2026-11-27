@@ -60,6 +60,15 @@ final class ProxyCommand extends Command
             }
         }
 
+        if (!is_file($this->projectRoot . '/' . ComposeCommand::DEVELOPMENT_COMPOSE_FILE)) {
+            $output->writeln("<error>ship: {$this->getName()} needs the development container.</error>");
+            $output->writeln($this->getName() === 'composer'
+                ? 'Run `composer` directly in the project directory to install dependencies before `ship up`.'
+                : 'Run `ship up` first.');
+
+            return Command::FAILURE;
+        }
+
         return $this->runner->runInteractive($this->buildCommand($input), $this->projectRoot);
     }
 

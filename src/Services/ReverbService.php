@@ -13,7 +13,7 @@ use Ship\Docker\Healthchecks;
 /**
  * Reverb is a long-running WebSocket server with its own published port, so it's a separate
  * compose service built from the same dev/prod targets as "app". REVERB_APP_ID/KEY/SECRET are
- * per-app credentials from `install:broadcasting` and aren't set here.
+ * per-app credentials from Laravel's Reverb installer and aren't set here.
  */
 final class ReverbService implements ServiceDefinition, ExposesHttp
 {

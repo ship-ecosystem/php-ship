@@ -37,12 +37,35 @@ final class ProjectEnv
     public static function development(ShipConfig $config, ServiceRegistry $registry): array
     {
         $values = [];
+        $variables = self::environmentVariables($config, $registry);
 
-        foreach (self::environmentVariables($config, $registry) as $key => $expression) {
+        foreach ($variables as $key => $expression) {
+            // A compound value can refer to a Compose setting that otherwise lives only in
+            // the model, such as CENTRIFUGO_PORT. Declare its default before the dotenv reference.
+            preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}/', $expression, $references, PREG_SET_ORDER);
+            foreach ($references as [, $reference, $default]) {
+                if (!isset($variables[$reference])) {
+                    $values[$reference] ??= $default;
+                }
+            }
             $values[$key] = self::render($key, $expression);
         }
 
         return $values;
+    }
+
+    /** Fill in the missing default before the URL written by older versions of `ship init`. */
+    public static function repairLegacyCentrifugoPort(string $path): bool
+    {
+        if (!is_file($path) || self::missingFrom($path, ['CENTRIFUGO_PORT']) === []) {
+            return false;
+        }
+
+        $contents = (string) file_get_contents($path);
+        $pattern = '~(^\# Added by ship init for [^\r\n]*(?:\R[A-Z][A-Z0-9_]*=[^\r\n]*)*?)(\R)(VITE_CENTRIFUGO_URL="ws://localhost:\$\{CENTRIFUGO_PORT\}/connection/websocket")(?=\R|\z)~m';
+        $updated = preg_replace($pattern, '${1}${2}CENTRIFUGO_PORT=8001${2}${3}', $contents, 1);
+
+        return $updated !== null && $updated !== $contents && file_put_contents($path, $updated) !== false;
     }
 
     /**

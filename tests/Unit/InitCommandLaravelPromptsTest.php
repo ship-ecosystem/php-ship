@@ -142,6 +142,7 @@ final class InitCommandLaravelPromptsTest extends TestCase
         Prompt::fake([
             Key::ENTER, // Keep the project name.
             Key::ENTER, // Leave the checklist empty.
+            Key::ENTER, // Skip named instances.
             Key::DOWN, Key::ENTER, // Choose services.
             Key::DOWN, Key::SPACE, Key::ENTER, // Tick Message broker.
             Key::ENTER, // Select RabbitMQ.

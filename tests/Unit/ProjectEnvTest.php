@@ -72,11 +72,22 @@ final class ProjectEnvTest extends TestCase
         self::assertSame(['DB_HOST'], ProjectEnv::missingFrom($this->projectRoot . '/.env', ['DB_CONNECTION', 'DB_HOST']));
     }
 
+    public function test_centrifugo_port_is_declared_before_the_generated_browser_url(): void
+    {
+        $config = new ShipConfig(phpVersion: '8.4', services: ['broadcasting' => 'centrifugo']);
+        ProjectEnv::append($this->projectRoot . '/.env', 'Added by ship init for Centrifugo', ProjectEnv::development($config, $this->registry()));
+
+        self::assertStringContainsString(
+            'CENTRIFUGO_PORT=8001' . "\n" . 'VITE_CENTRIFUGO_URL="ws://localhost:${CENTRIFUGO_PORT}/connection/websocket"',
+            $this->read('.env'),
+        );
+    }
+
     private function init(): CommandTester
     {
         $tester = new CommandTester(new InitCommand($this->projectRoot, $this->registry(), new PackageManagerVersions(static fn (string $url): ?string => null)));
-        // Name; PostgreSQL and Redis; no instances, processes, extensions or networks; PHP; Node.
-        $tester->setInputs(['', 'Database,Cache', 'PostgreSQL', 'Redis', 'no', 'no', '', '', '8.4', '']);
+        // PostgreSQL and Redis, no instances or processes, default service names and other settings.
+        $tester->setInputs(['', 'Database,Cache', 'PostgreSQL', 'Redis', 'no', 'no']);
         $tester->execute([]);
 
         return $tester;
@@ -98,13 +109,32 @@ final class ProjectEnvTest extends TestCase
         self::assertSame('postgres', $env['DB_HOST']);
         self::assertSame('redis', $env['REDIS_HOST']);
         self::assertStringStartsWith("APP_KEY=base64:abc\nDB_CONNECTION=sqlite\n# DB_HOST=127.0.0.1\nDB_PASSWORD=mine\n\n# Added by ship init for PostgreSQL, Redis\n", $this->read('.env'));
-        self::assertStringContainsString('DB_CONNECTION=sqlite, but ship\'s containers use DB_CONNECTION=pgsql', (string) preg_replace('/\s*\n\s*!?\s*/', ' ', $tester->getDisplay()));
+        $display = $tester->getDisplay();
+        self::assertStringContainsString('Existing environment settings', $display);
+        self::assertStringContainsString('Added environment settings', $display);
+        self::assertStringContainsString('DB_CONNECTION *', $display);
+        self::assertStringContainsString('Inside Ship containers, the generated Compose values take priority for settings marked *.', $display);
+        self::assertStringNotContainsString('DB_PASSWORD=mine', $display);
 
         // .env.example didn't exist: created with every key.
         self::assertSame('pgsql', EnvFile::parse($this->projectRoot . '/.env.example')['DB_CONNECTION']);
 
         // .env.production: what a release requires, empty.
         self::assertSame(['DB_PASSWORD' => ''], EnvFile::parse($this->projectRoot . '/.env.production'));
+    }
+
+    public function test_init_repairs_the_old_generated_url_after_centrifugo_is_deselected(): void
+    {
+        $url = 'VITE_CENTRIFUGO_URL="ws://localhost:${CENTRIFUGO_PORT}/connection/websocket"';
+        file_put_contents($this->projectRoot . '/.env', "# Added by ship init for Centrifugo\nCENTRIFUGO_URL=http://centrifugo:8000\n{$url}\n");
+        file_put_contents($this->projectRoot . '/.env.example', "# Local configuration\n{$url}\n");
+
+        $tester = $this->init();
+
+        self::assertStringContainsString("CENTRIFUGO_PORT=8001\n{$url}", $this->read('.env'));
+        self::assertStringNotContainsString('CENTRIFUGO_PORT=8001', $this->read('.env.example'));
+        self::assertStringContainsString('CENTRIFUGO_PORT', $tester->getDisplay());
+        self::assertFalse(ProjectEnv::repairLegacyCentrifugoPort($this->projectRoot . '/.env'));
     }
 
     public function test_re_running_init_adds_nothing_twice(): void

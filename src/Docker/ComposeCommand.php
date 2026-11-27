@@ -12,6 +12,8 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class ComposeCommand
 {
+    public const DEVELOPMENT_COMPOSE_FILE = 'ship/docker-compose.generated.yml';
+
     /**
      * `ship build`/`ship release` use their own compose file. Sharing the dev one would leave it
      * holding a production stack until the next `ship up`, and the exec-family commands would
@@ -29,7 +31,7 @@ final class ComposeCommand
      *
      * @return list<string>
      */
-    public static function baseArgs(string $projectRoot, bool $includeOverride = true, string $composeFile = 'ship/docker-compose.generated.yml'): array
+    public static function baseArgs(string $projectRoot, bool $includeOverride = true, string $composeFile = self::DEVELOPMENT_COMPOSE_FILE): array
     {
         $args = ['docker', 'compose', '-f', $projectRoot . '/' . $composeFile];
 
@@ -58,7 +60,7 @@ final class ComposeCommand
     public static function execPrefix(string $projectRoot, string $service): array
     {
         $prefix = [...self::baseArgs($projectRoot), 'exec'];
-        $generated = $projectRoot . '/ship/docker-compose.generated.yml';
+        $generated = $projectRoot . '/' . self::DEVELOPMENT_COMPOSE_FILE;
 
         if (!is_file($generated)) {
             return $prefix;

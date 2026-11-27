@@ -200,7 +200,9 @@ vendor/bin/ship down
 - the PHP and Node.js versions and the JavaScript package manager,
 
 and ends with a summary. It then adds the settings your choices use to the
-project's env files, where they're missing:
+project's env files, where they're missing. The summary lists existing and
+added settings by file. An asterisk marks settings where the generated Compose
+value takes precedence inside the containers.
 
 - `.env.example` and `.env`: every setting the chosen services pass to the
   app (`DB_HOST`, `DB_PASSWORD`, `REDIS_HOST`, …) with the development value
@@ -377,7 +379,7 @@ Silo instance, including ones added through `additionalServices`.
 
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
-| Reverb | Its own `reverb` container + published port, `BROADCAST_CONNECTION=reverb`, server-side `REVERB_HOST=reverb`/`REVERB_PORT`/`REVERB_SCHEME` (Docker DNS — `app` talking to `reverb`), browser-side `VITE_REVERB_HOST=localhost`/`VITE_REVERB_PORT`/`VITE_REVERB_SCHEME` (what Echo in the browser actually connects to) | `composer require laravel/reverb`, then `php artisan install:broadcasting` inside the container once (generates `REVERB_APP_ID`/`KEY`/`SECRET` into `.env` — real per-app credentials, not something `ship` provisions). `ship init` warns at selection time if the package isn't installed yet, since the `reverb` container won't start without it. |
+| Reverb | Its own `reverb` container + published port, `BROADCAST_CONNECTION=reverb`, server-side `REVERB_HOST=reverb`/`REVERB_PORT`/`REVERB_SCHEME` (Docker DNS — `app` talking to `reverb`), browser-side `VITE_REVERB_HOST=localhost`/`VITE_REVERB_PORT`/`VITE_REVERB_SCHEME` (what Echo in the browser actually connects to) | From the project directory on your host, run `composer require laravel/reverb && php artisan reverb:install` before `ship up`. Laravel's installer generates the app's `REVERB_APP_ID`, `REVERB_APP_KEY`, and `REVERB_APP_SECRET` in `.env`. |
 | Centrifugo (`centrifugo`) | Its own `centrifugo` container (the framework-agnostic alternative to Reverb, no app code), published on `127.0.0.1:${CENTRIFUGO_PORT:-8001}` in development with its admin UI (password `${CENTRIFUGO_ADMIN_PASSWORD:-ship}`), server-side `CENTRIFUGO_URL`/`CENTRIFUGO_API_KEY`/`CENTRIFUGO_TOKEN_SECRET`, browser-side `VITE_CENTRIFUGO_URL` | A client: `composer require centrifugal/phpcent` to publish from PHP (its API is `CENTRIFUGO_URL` + `/api`), and `centrifuge` (npm) in the browser, with connection tokens signed using `CENTRIFUGO_TOKEN_SECRET`. On Laravel, a broadcasting driver package if you want `broadcast()`; `BROADCAST_CONNECTION` is left alone. Runs in memory; see [Centrifugo with Redis](#centrifugo-with-redis) for running more than one Centrifugo server. In production `.env.production` must set `CENTRIFUGO_API_KEY`, `CENTRIFUGO_TOKEN_SECRET` and `CENTRIFUGO_ALLOWED_ORIGINS` (space-separated, e.g. `https://example.com`): with no allowed origins Centrifugo refuses every browser |
 
 #### Reverb: a service or a process?
@@ -807,9 +809,9 @@ instance of a service, under a name of your choice:
 ]
 ```
 
-After choosing services, `ship init` asks whether to add another service as
-a named instance. For a project that uses only named instances, tick
-**Named service instances** in the main picker. An empty selection opens
+After the main service picker, `ship init` asks about named instances in a
+separate step. You can add them with or without a primary service. If you
+finish both steps with no services selected, Ship asks
 **Set up this project with just the app?**. Choose **Use only the app** to
 continue or **Choose services** to reopen the picker.
 
