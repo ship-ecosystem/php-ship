@@ -339,9 +339,10 @@ final class InitCommand extends Command
             processHttp: $processes['http'],
             processHealthchecks: $processes['healthchecks'],
         );
-        $config->toFile($this->projectRoot . '/ship.json');
-
-        $this->publishStubs($selected, $additionalServices, $config->serviceNames['app'] ?? 'app');
+        $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): void {
+            $config->toFile($this->projectRoot . '/ship.json');
+            $this->publishStubs($selected, $additionalServices, $config->serviceNames['app'] ?? 'app');
+        });
 
         foreach ($additionalServices as $instance) {
             $label = $this->groups()[$instance['group']][0] ?? $instance['group'];
@@ -1095,7 +1096,10 @@ final class InitCommand extends Command
         $switching = $current->problem() !== null || ($current->tool() !== null && $current->tool() !== $choice);
 
         if ($current->declared !== $choice) {
-            $spec = $this->packageManagerVersions->latest($choice, $this->projectRoot, $nodeVersion);
+            $spec = $ui->working(
+                'Looking up the ' . self::PACKAGE_MANAGERS[$choice] . ' version',
+                fn (): ?string => $this->packageManagerVersions->latest($choice, $this->projectRoot, $nodeVersion),
+            );
 
             if ($spec === null) {
                 $ui->warning(sprintf(

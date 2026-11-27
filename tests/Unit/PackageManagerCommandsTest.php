@@ -219,7 +219,9 @@ final class PackageManagerCommandsTest extends TestCase
         $tester->execute([], ['interactive' => false]);
 
         self::assertStringContainsString('"packageManager": "npm@11.19.1"', (string) file_get_contents($this->projectRoot . '/package.json'));
-        self::assertStringNotContainsString('ship package-manager', $tester->getDisplay());
+        $display = $tester->getDisplay();
+        self::assertStringNotContainsString('ship package-manager', $display);
+        self::assertMatchesRegularExpression('/Looking up the npm version….*Recorded .*Writing Ship configuration and Docker files…/s', $display);
     }
 
     /**

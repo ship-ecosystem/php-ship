@@ -193,6 +193,22 @@ final class Ui
     }
 
     /**
+     * @template T
+     * @param \Closure(): T $task
+     * @return T
+     */
+    public function working(string $message, \Closure $task): mixed
+    {
+        if ($this->rich && $this->output->isDecorated()) {
+            return \Laravel\Prompts\spin($task, $message);
+        }
+
+        $this->output->writeln($message . '…');
+
+        return $task();
+    }
+
+    /**
      * A block shown as is (code, commands), indented.
      */
     public function code(string $code): void
