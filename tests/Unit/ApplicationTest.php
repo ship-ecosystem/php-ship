@@ -10,6 +10,7 @@ use Ship\Console\Application;
 use Ship\Console\Commands\InitCommand;
 use Ship\Support\ShipVersion;
 use Ship\Tests\Fixtures\DatabaseServiceWithoutShell;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\ApplicationTester;
@@ -80,6 +81,21 @@ final class ApplicationTest extends TestCase
         self::assertSame(0, $application->run(new ArgvInput(['ship', '-h', '--format', 'json', '--namespace=config', '--short']), $output));
         $overview = json_decode($output->fetch(), associative: true, flags: JSON_THROW_ON_ERROR);
         self::assertSame(['config:test'], array_column($overview['commands'], 'name'));
+    }
+
+    public function test_help_groups_commands_by_usage_and_lists_extension_commands(): void
+    {
+        $application = new Application($this->projectRoot);
+        $application->setAutoExit(false);
+        $application->addCommand((new Command('maintenance:report'))->setDescription('Show a maintenance report'));
+        $tester = new ApplicationTester($application);
+
+        self::assertSame(0, $tester->run(['--help' => true]));
+        $overview = $tester->getDisplay();
+        preg_match_all('/^  ([a-z][a-z:-]*) {2,}/m', $overview, $matches);
+        self::assertSame(['init', 'package-manager', 'reverb:setup', 'up', 'down'], array_slice($matches[1], 0, 5));
+        self::assertMatchesRegularExpression('/Production\R  build[^\n]+\R  release /', $overview);
+        self::assertMatchesRegularExpression('/Other commands\R  maintenance:report +Show a maintenance report/', $overview);
     }
 
     public function test_command_specific_help_remains_available(): void

@@ -4,15 +4,26 @@ declare(strict_types=1);
 
 namespace Ship\Console\Commands;
 
+use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\HelpCommand as SymfonyHelpCommand;
 use Symfony\Component\Console\Helper\DescriptorHelper;
+use Symfony\Component\Console\Helper\Helper;
+use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class HelpCommand extends SymfonyHelpCommand
 {
+    private const COMMAND_GROUPS = [
+        'Project setup' => ['init', 'package-manager', 'reverb:setup'],
+        'Development' => ['up', 'down', 'run', 'exec', 'shell', 'db', 'logs', 'composer', 'npm', 'yarn', 'pnpm', 'artisan', 'console', 'tempest'],
+        'Troubleshooting' => ['doctor', 'config:test'],
+        'Production' => ['build', 'release'],
+        'Command-line tools' => ['help', 'completion'],
+    ];
+
     private bool $showingCommand = false;
 
     protected function configure(): void
@@ -51,7 +62,14 @@ final class HelpCommand extends SymfonyHelpCommand
 
     public function showOverview(InputInterface $input, OutputInterface $output): int
     {
-        (new DescriptorHelper())->describe($output, $this->getApplication(), [
+        $application = $this->getApplication() ?? throw new \LogicException('Help requires a console application.');
+        if ($input->getOption('format') === 'txt' && $input->getOption('namespace') === null && $input->getOption('raw') !== true) {
+            $this->showGroupedCommands($application, $output);
+
+            return Command::SUCCESS;
+        }
+
+        (new DescriptorHelper())->describe($output, $application, [
             'format' => $input->getOption('format'),
             'namespace' => $input->getOption('namespace'),
             'raw_text' => $input->getOption('raw'),
@@ -59,5 +77,42 @@ final class HelpCommand extends SymfonyHelpCommand
         ]);
 
         return Command::SUCCESS;
+    }
+
+    private function showGroupedCommands(Application $application, OutputInterface $output): void
+    {
+        $commands = array_filter(
+            $application->all(),
+            static fn (Command $command, string $name): bool => !$command->isHidden() && $command->getName() === $name,
+            ARRAY_FILTER_USE_BOTH,
+        );
+        $width = max([0, ...array_map(Helper::width(...), array_keys($commands))]);
+        $groups = [];
+        foreach (self::COMMAND_GROUPS as $title => $names) {
+            foreach ($names as $name) {
+                if (isset($commands[$name])) {
+                    $groups[$title][$name] = $commands[$name];
+                    unset($commands[$name]);
+                }
+            }
+        }
+        if ($commands !== []) {
+            ksort($commands, SORT_STRING);
+            $groups['Other commands'] = $commands;
+        }
+
+        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  ship command [options] [arguments]', '']);
+        (new DescriptorHelper())->describe($output, new InputDefinition($application->getDefinition()->getOptions()));
+        $output->writeln(['', '', '<comment>Available commands:</comment>']);
+        foreach ($groups as $title => $group) {
+            $output->writeln("\n <comment>{$title}</comment>");
+            foreach ($group as $command) {
+                $name = $command->getName() ?? '';
+                $spacing = str_repeat(' ', $width - Helper::width($name) + 2);
+                $aliases = $command->getAliases();
+                $description = ($aliases === [] ? '' : '[' . implode('|', $aliases) . '] ') . $command->getDescription();
+                $output->writeln("  <info>{$name}</info>{$spacing}{$description}");
+            }
+        }
     }
 }
