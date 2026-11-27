@@ -286,11 +286,40 @@ final class ProjectEnvTest extends TestCase
         self::assertArrayNotHasKey('CENTRIFUGO_PORT', $dev);
 
         $values = ProjectEnv::production(
-            ['VITE_REVERB_HOST' => 'localhost', 'MAIL_HOST' => 'mailpit', 'DB_HOST' => 'sqlserver'],
+            ['VITE_REVERB_HOST' => 'localhost', 'DB_HOST' => 'sqlserver'],
             ProjectEnv::fixed($config, $this->registry(), ShipEnvironment::Production),
             ['DB_ROOT_PASSWORD'],
         );
-        self::assertSame(['VITE_REVERB_HOST' => '', 'MAIL_HOST' => '', 'DB_HOST' => 'sqlserver', 'DB_ROOT_PASSWORD' => ''], $values);
+        self::assertSame(['VITE_REVERB_HOST' => '', 'DB_HOST' => 'sqlserver', 'DB_ROOT_PASSWORD' => ''], $values);
+    }
+
+    public function test_init_excludes_development_tool_settings_from_production(): void
+    {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        (new ShipConfig(phpVersion: '8.4', services: ['testing' => 'dusk', 'mail' => 'mailpit', 'cache' => 'redis']))->toFile($this->projectRoot . '/ship.json');
+        file_put_contents($this->projectRoot . '/.env', "PLAYWRIGHT_BASE_URL=http://localhost\nCYPRESS_INSTALL_BINARY=0\nMAILPIT_WEB_PORT=8025\nAPP_FLAG=1\n");
+        file_put_contents($this->projectRoot . '/.env.production', "# Production SMTP\nMAIL_HOST=smtp.example.test\nMAIL_PORT=587\nMAIL_ENCRYPTION=\n\nAPP_URL=https://example.test\nDUSK_DRIVER_URL=http://selenium:4444/wd/hub\nSELENIUM_REMOTE_URL=\nCYPRESS_BASE_URL=\n");
+
+        $this->init(interactive: false);
+
+        $dev = EnvFile::parse($this->projectRoot . '/.env');
+        $example = EnvFile::parse($this->projectRoot . '/.env.example');
+        $prod = EnvFile::parse($this->projectRoot . '/.env.production');
+        foreach (['DUSK_DRIVER_URL', 'SELENIUM_REMOTE_URL', 'PLAYWRIGHT_BASE_URL', 'CYPRESS_INSTALL_BINARY', 'CYPRESS_BASE_URL', 'MAILPIT_WEB_PORT', 'MAIL_ENCRYPTION'] as $key) {
+            self::assertArrayNotHasKey($key, $prod);
+        }
+        self::assertSame('http://selenium:4444/wd/hub', $dev['DUSK_DRIVER_URL']);
+        self::assertSame('http://selenium:4444/wd/hub', $example['SELENIUM_REMOTE_URL']);
+        self::assertSame('https://example.test', $prod['APP_URL']);
+        self::assertSame('smtp.example.test', $prod['MAIL_HOST']);
+        self::assertSame('587', $prod['MAIL_PORT']);
+        self::assertSame('redis', $prod['REDIS_HOST']);
+        self::assertSame('', $prod['APP_FLAG']);
+
+        $before = $this->read('.env.production');
+        $this->init(interactive: false);
+        self::assertSame($before, $this->read('.env.production'));
     }
 
     public function test_host_defaults_follow_renamed_services(): void

@@ -69,12 +69,15 @@ final class BrowserTestingAppUrlTest extends TestCase
 
     public function test_nothing_is_injected_in_production(): void
     {
-        foreach (['dusk', 'playwright', 'cypress'] as $driver) {
+        foreach (['dusk' => 'selenium', 'playwright' => 'playwright', 'cypress' => 'cypress'] as $driver => $container) {
             $services = $this->build(['testing' => $driver], ShipEnvironment::Production)['services'];
 
-            self::assertArrayNotHasKey($driver, $services);
+            self::assertArrayNotHasKey($container, $services);
             self::assertArrayNotHasKey('APP_URL', $services['app']['environment']);
+            self::assertArrayNotHasKey('DUSK_DRIVER_URL', $services['app']['environment']);
+            self::assertArrayNotHasKey('SELENIUM_REMOTE_URL', $services['app']['environment']);
             self::assertArrayNotHasKey('PLAYWRIGHT_BASE_URL', $services['app']['environment']);
+            self::assertArrayNotHasKey('PW_TEST_CONNECT_WS_ENDPOINT', $services['app']['environment']);
             self::assertArrayNotHasKey('CYPRESS_INSTALL_BINARY', $services['app']['environment']);
         }
     }

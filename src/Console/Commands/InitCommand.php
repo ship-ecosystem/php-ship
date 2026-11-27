@@ -667,12 +667,22 @@ final class InitCommand extends Command
         self::addMissingEnvSettings($example, ProjectEnv::example($current, $serviceDefaults + $exampleApplication['values']), 'Added by ship init from the project environment');
         $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
         $productionFixed = ProjectEnv::fixed($config, $this->registry, ShipEnvironment::Production);
-        $productionSettings = ProjectEnv::production($current, $productionFixed, $required, $productionApplication['values']);
-        self::addMissingEnvSettings($production, $productionSettings, 'Added by ship init for production');
-
         $developmentFixed = ProjectEnv::fixed($config, $this->registry);
         $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development);
         $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production);
+        $toolKeys = ProjectEnv::developmentToolKeys();
+        $developmentOnly = array_diff_key(
+            $developmentDescriptions + $toolKeys,
+            $productionDescriptions,
+            $productionApplication['values'],
+            array_fill_keys([...$required, 'APP_URL'], true),
+        );
+        // Remove stale tool settings and placeholders while preserving explicitly configured
+        // production settings that can also be used independently, such as an SMTP host.
+        EnvFile::removeWhere($production, static fn (string $key, string $value): bool => isset($developmentOnly[$key]) && ($value === '' || isset($toolKeys[$key])));
+        $productionSettings = ProjectEnv::production(array_diff_key($current, $developmentOnly), $productionFixed, $required, $productionApplication['values']);
+        self::addMissingEnvSettings($production, $productionSettings, 'Added by ship init for production');
+
         EnvFile::organize($example, ProjectEnv::sections($developmentDescriptions));
         EnvFile::organize($production, ProjectEnv::sections($productionDescriptions));
 

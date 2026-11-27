@@ -161,6 +161,16 @@ final class EnvFileTest extends TestCase
         self::assertSame($duplicates, file_get_contents($path));
     }
 
+    public function test_remove_where_only_removes_matching_assignments_and_preserves_multiline_content(): void
+    {
+        $kept = "# Written by the project\r\nMESSAGE='Hello\r\nDEV_URL=inside the message\r\n'\r\nAPP_NAME=Acme\r\n";
+        $path = $this->writeTempEnv("\xEF\xBB\xBFDEV_URL=http://localhost\r\n" . $kept . "export DEV_URL=\r\n");
+
+        EnvFile::removeWhere($path, static fn (string $key, string $value): bool => $key === 'DEV_URL');
+
+        self::assertSame("\xEF\xBB\xBF" . $kept, file_get_contents($path));
+    }
+
     private function writeTempEnv(string $contents): string
     {
         $path = sys_get_temp_dir() . '/ship-env-file-test-' . bin2hex(random_bytes(8));

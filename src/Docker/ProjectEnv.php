@@ -32,6 +32,9 @@ final class ProjectEnv
     private const GENERATED_CENTRIFUGO_URL = 'VITE_CENTRIFUGO_URL="ws://localhost:${CENTRIFUGO_PORT}/connection/websocket"';
     private const GENERATED_MARKER = ' # Added by ship init';
 
+    /** These application settings can still be configured independently of Dusk and Mailpit. */
+    private const SHARED_DEVELOPMENT_KEYS = ['APP_URL', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_ENCRYPTION'];
+
     /**
      * The development settings: key => the value to write.
      *
@@ -193,6 +196,23 @@ final class ProjectEnv
     }
 
     /**
+     * System-specific keys for Ship's development-only tools, including tools since deselected.
+     * @return array<string, true>
+     */
+    public static function developmentToolKeys(): array
+    {
+        $keys = [];
+        foreach (ServiceRegistry::defaults() as $service) {
+            if ($service->composeFragment(ShipEnvironment::Production) !== []) {
+                continue;
+            }
+            $keys += self::serviceKeys($service, null, $service->composeFragment(ShipEnvironment::Development));
+        }
+
+        return array_diff_key($keys, array_fill_keys(self::SHARED_DEVELOPMENT_KEYS, true));
+    }
+
+    /**
      * @param array<string, string> $services
      * @return \Closure(string): string
      */
@@ -243,32 +263,40 @@ final class ProjectEnv
                 continue;
             }
 
-            $variables = $service->environmentVariables($instanceName);
-            $keys = array_fill_keys(array_keys($variables), true);
-            if ($service instanceof NeedsAppUrl) {
-                $keys += array_fill_keys($service->appUrlVariables(), true);
-            }
-            // Include settings Compose reads for the service itself, such as host ports and
-            // server-only credentials, as well as what the service injects into the app.
-            $addReferences = static function (mixed $value) use (&$keys): void {
-                if (is_string($value)) {
-                    preg_match_all('/(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)/', $value, $matches);
-                    $keys += array_fill_keys($matches[1], true);
-                }
-            };
-            array_walk($variables, $addReferences);
-            array_walk_recursive($fragment, $addReferences);
-
             $label = $service->label();
             if ($instanceName !== null) {
                 $label .= " ({$instanceName})";
             }
-            foreach (array_keys($keys) as $key) {
+            foreach (array_keys(self::serviceKeys($service, $instanceName, $fragment)) as $key) {
                 $descriptions[$key][$label] = true;
             }
         }
 
         return array_map(static fn (array $labels): string => implode(', ', array_keys($labels)), $descriptions);
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $fragment
+     * @return array<string, true>
+     */
+    private static function serviceKeys(ServiceDefinition $service, ?string $instanceName, array $fragment): array
+    {
+        $variables = $service->environmentVariables($instanceName);
+        $keys = array_fill_keys(array_keys($variables), true);
+        if ($service instanceof NeedsAppUrl) {
+            $keys += array_fill_keys($service->appUrlVariables(), true);
+        }
+        // Include Compose references such as host ports and server-only credentials.
+        $addReferences = static function (mixed $value) use (&$keys): void {
+            if (is_string($value)) {
+                preg_match_all('/(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)/', $value, $matches);
+                $keys += array_fill_keys($matches[1], true);
+            }
+        };
+        array_walk($variables, $addReferences);
+        array_walk_recursive($fragment, $addReferences);
+
+        return $keys;
     }
 
     public static function containsCredentials(string $key, string $value): bool

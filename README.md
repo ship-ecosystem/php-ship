@@ -212,7 +212,8 @@ containers.
 - `.env.example` includes the keys from `.env`, with known defaults such as
   service hostnames. Other new keys are added as empty placeholders.
 - `.env.production` includes populated keys from `.env` and any additional keys
-  a release requires. Ship can fill in known production values such as internal
+  a release requires. It skips settings used only by development tools, such as
+  Dusk's Selenium URL. Ship can fill in known production values such as internal
   service hostnames. Set the remaining placeholders for your deployment.
 
 Ship groups `.env.example` and `.env.production` by purpose, with a blank line

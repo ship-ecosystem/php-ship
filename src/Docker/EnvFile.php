@@ -107,11 +107,42 @@ final class EnvFile
         }
 
         $values = [];
-
-        $lines = file($path, FILE_IGNORE_NEW_LINES);
-        if ($lines === false) {
-            return [];
+        $lines = file($path);
+        foreach (self::assignments($lines === false ? [] : $lines) as [$key, $value]) {
+            $values[$key] = $value;
         }
+
+        return $values;
+    }
+
+    /** @param \Closure(string, string): bool $remove */
+    public static function removeWhere(string $path, \Closure $remove): void
+    {
+        if (!is_file($path) || ($lines = file($path)) === false) {
+            return;
+        }
+        $previous = implode('', $lines);
+        foreach (self::assignments($lines) as [$key, $value, $start, $end]) {
+            if ($end !== null && $remove($key, $value)) {
+                for ($index = $start; $index <= $end; $index++) {
+                    unset($lines[$index]);
+                }
+            }
+        }
+
+        $bom = !isset($lines[0]) && str_starts_with($previous, "\xEF\xBB\xBF") ? "\xEF\xBB\xBF" : '';
+        $updated = $bom . implode('', $lines);
+        if ($updated !== $previous) {
+            file_put_contents($path, $updated);
+        }
+    }
+
+    /**
+     * @param list<string> $lines
+     * @return iterable<array{string, string, int, ?int}>
+     */
+    private static function assignments(array $lines): iterable
+    {
         $count = count($lines);
 
         for ($index = 0; $index < $count; $index++) {
@@ -126,13 +157,15 @@ final class EnvFile
             }
 
             [, $key, $value] = $match;
+            $start = $index;
+            $end = $index;
             // A trailing ` # comment` is stripped from an unquoted value. For a quoted value,
             // the closing quote ends the value and anything after it is dropped.
             if (self::isQuoted($value)) {
                 $quoted = $value;
                 $closing = self::closingQuote($quoted);
                 while ($closing === false && $index + 1 < $count) {
-                    $quoted .= "\n" . $lines[++$index];
+                    $quoted .= "\n" . rtrim($lines[++$index], "\r\n");
                     $closing = self::closingQuote($quoted);
                 }
                 if ($closing !== false) {
@@ -141,6 +174,7 @@ final class EnvFile
                         $value = (string) preg_replace('/\\\\(["\\\\])/', '$1', $value);
                     }
                 }
+                $end = $closing === false ? null : $index;
             } else {
                 $hashPos = strpos($value, ' #');
 
@@ -149,10 +183,8 @@ final class EnvFile
                 }
             }
 
-            $values[$key] = $value;
+            yield [$key, $value, $start, $end];
         }
-
-        return $values;
     }
 
     private static function isQuoted(string $value): bool
