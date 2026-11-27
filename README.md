@@ -200,16 +200,19 @@ vendor/bin/ship down
 - the PHP and Node.js versions and the JavaScript package manager,
 
 and ends with a summary. Each env file gets a table with its current values.
-New keys are marked **Added** and shown in green in a color terminal.
-Credential values are hidden. An asterisk marks settings where the generated
-Compose value takes precedence inside the containers.
+The **Description** column names the selected services that use each key and
+highlights those names in color. **Status** appears when the table has new
+keys, marked **Added**. Credential values appear as `******`. An asterisk
+after a key means the generated Compose value takes precedence inside the
+containers.
 
 - `.env` gets the selected services' development defaults where keys are
   missing. If `.env` is missing and `.env.example` exists, Ship starts with a copy.
 - `.env.example` includes the keys from `.env`, with known defaults such as
   service hostnames. Other new keys are added as empty placeholders.
-- `.env.production` gets empty placeholders for any missing settings a release
-  requires, including service passwords and framework settings such as `APP_KEY`.
+- `.env.production` includes populated keys from `.env` and any additional keys
+  a release requires. Ship can fill in known production values such as internal
+  service hostnames. Set the remaining placeholders for your deployment.
 
 Ship keeps existing values and sorts `.env.example` and `.env.production` by
 key where it can preserve dotenv behavior. A commented-out key counts as
@@ -1022,10 +1025,10 @@ update the running PHP and nginx containers.
 
 ### `.env.production`
 
-A single project-level file, `.env.production`, is the one source of
-production credentials and config — you create and fill it; `ship` never
-generates one. `ship init` adds it to the project's `.gitignore`; if it was
-previously committed, remove it from history and rotate its secrets.
+A single project-level file, `.env.production`, holds the production
+credentials and configuration. `ship init` creates or completes it as
+described above and adds it to the project's `.gitignore`. If it was previously
+committed, remove it from history and rotate its secrets.
 `ship build`/`ship release` make its values available to
 `docker compose build` (for a hand-edited `ship/Dockerfile`'s own build
 args, via Compose's own `${VAR}` substitution — nothing is baked into an

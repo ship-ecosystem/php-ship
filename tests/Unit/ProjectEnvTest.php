@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Ship\Config\ShipConfig;
 use Ship\Console\Commands\ConfigTestCommand;
 use Ship\Console\Commands\InitCommand;
+use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\EnvFile;
 use Ship\Docker\ProjectEnv;
 use Ship\Node\PackageManagerVersions;
@@ -115,14 +116,16 @@ final class ProjectEnvTest extends TestCase
         self::assertStringContainsString("\n.env.example\n", $display);
         self::assertStringContainsString("\n.env.production\n", $display);
         self::assertSame(3, substr_count($display, 'Current value'));
-        self::assertStringContainsString("\e[32mDB_HOST", $display);
-        self::assertStringContainsString('Added', $display);
+        self::assertSame(3, substr_count($display, 'Description'));
+        self::assertStringContainsString("\e[36mPostgreSQL", $display);
+        self::assertStringNotContainsString("\e[32mDB_HOST", $display);
+        self::assertMatchesRegularExpression('/DB_HOST\s+postgres\s+\x1b\[36mPostgreSQL[^\n]+Added/', $display);
         self::assertStringContainsString('DB_CONNECTION *', $display);
         self::assertStringContainsString('sqlite', $display);
         self::assertStringContainsString('Inside Ship containers, the generated Compose values take priority for settings marked *.', $display);
         self::assertStringNotContainsString('mine', $display);
         self::assertStringNotContainsString('base64:abc', $display);
-        self::assertStringContainsString('(hidden)', $display);
+        self::assertMatchesRegularExpression('/APP_KEY\s+\*{6}\s*$/m', $display);
 
         // .env.example didn't exist: created with every key.
         $example = EnvFile::parse($this->projectRoot . '/.env.example');
@@ -130,8 +133,12 @@ final class ProjectEnvTest extends TestCase
         self::assertSame('', $example['DB_PASSWORD']);
         self::assertSame('', $example['APP_KEY']);
 
-        // .env.production: what a release requires, empty.
-        self::assertSame(['DB_PASSWORD' => ''], EnvFile::parse($this->projectRoot . '/.env.production'));
+        $production = EnvFile::parse($this->projectRoot . '/.env.production');
+        self::assertEqualsCanonicalizing(array_keys($env), array_keys($production));
+        self::assertSame('postgres', $production['DB_HOST']);
+        self::assertSame('pgsql', $production['DB_CONNECTION']);
+        self::assertSame('', $production['DB_PASSWORD']);
+        self::assertSame('', $production['APP_KEY']);
     }
 
     public function test_init_retires_the_old_generated_port_and_url_when_centrifugo_is_deselected(): void
@@ -170,7 +177,7 @@ final class ProjectEnvTest extends TestCase
 
     public function test_templates_keep_existing_values_and_group_settings_by_key(): void
     {
-        file_put_contents($this->projectRoot . '/.env', "FEATURE_FLAG=true\nAPP_SECRET=only-local\n");
+        file_put_contents($this->projectRoot . '/.env', "FEATURE_FLAG=0\nAPP_SECRET=only-local\nOPTIONAL_EMPTY=\n");
         file_put_contents($this->projectRoot . '/.env.example', "Z_LOCAL=keep\r\nDB_HOST=custom-db\r\n");
         file_put_contents($this->projectRoot . '/.env.production', "Z_LOCAL=keep\nDB_PASSWORD=production-value\nAPP_ENV=production\n");
 
@@ -185,8 +192,41 @@ final class ProjectEnvTest extends TestCase
         self::assertSame('', $example['APP_SECRET']);
         self::assertSame('', $example['FEATURE_FLAG']);
         self::assertStringNotContainsString("\n", str_replace("\r\n", '', $this->read('.env.example')));
-        self::assertSame("APP_ENV=production\nDB_PASSWORD=production-value\nZ_LOCAL=keep\n", $this->read('.env.production'));
+        $production = EnvFile::parse($this->projectRoot . '/.env.production');
+        $keys = array_keys($production);
+        sort($keys, SORT_STRING);
+        self::assertSame($keys, array_keys($production));
+        self::assertSame('production', $production['APP_ENV']);
+        self::assertSame('production-value', $production['DB_PASSWORD']);
+        self::assertSame('keep', $production['Z_LOCAL']);
+        self::assertSame('', $production['FEATURE_FLAG']);
+        self::assertSame('', $production['APP_SECRET']);
+        self::assertArrayNotHasKey('OPTIONAL_EMPTY', $production);
         self::assertStringNotContainsString('production-value', $tester->getDisplay());
+    }
+
+    public function test_descriptions_use_selected_services_and_named_instances_in_each_environment(): void
+    {
+        $config = new ShipConfig(
+            phpVersion: '8.4',
+            services: ['database' => 'sqlserver', 'mail' => 'mailpit', 'broadcasting' => 'reverb'],
+            additionalServices: [['group' => 'database', 'service' => 'postgres', 'name' => 'analytics']],
+        );
+        $dev = ProjectEnv::serviceDescriptions($config, $this->registry(), ShipEnvironment::Development);
+        $prod = ProjectEnv::serviceDescriptions($config, $this->registry(), ShipEnvironment::Production);
+
+        self::assertSame('SQL Server', $prod['DB_ROOT_PASSWORD']);
+        self::assertSame('PostgreSQL (analytics)', $dev['ANALYTICS_DB_HOST']);
+        self::assertSame('Mailpit (local mail capture)', $dev['MAILPIT_WEB_PORT']);
+        self::assertArrayNotHasKey('MAIL_HOST', $prod);
+        self::assertArrayNotHasKey('CENTRIFUGO_PORT', $dev);
+
+        $values = ProjectEnv::production(
+            ['VITE_REVERB_HOST' => 'localhost', 'MAIL_HOST' => 'mailpit', 'DB_HOST' => 'sqlserver'],
+            ProjectEnv::fixed($config, $this->registry(), ShipEnvironment::Production),
+            ['DB_ROOT_PASSWORD'],
+        );
+        self::assertSame(['VITE_REVERB_HOST' => '', 'MAIL_HOST' => '', 'DB_HOST' => 'sqlserver', 'DB_ROOT_PASSWORD' => ''], $values);
     }
 
     public function test_host_defaults_follow_renamed_services(): void
@@ -204,10 +244,12 @@ final class ProjectEnvTest extends TestCase
         $this->init();
         $before = [$this->read('.env'), $this->read('.env.example'), $this->read('.env.production')];
 
-        $this->init();
+        $tester = $this->init();
 
         self::assertSame($before, [$this->read('.env'), $this->read('.env.example'), $this->read('.env.production')]);
         self::assertSame(1, substr_count($this->read('.env'), '# Added by ship init'));
+        self::assertStringNotContainsString('Status', $tester->getDisplay());
+        self::assertSame(3, substr_count($tester->getDisplay(), 'Description'));
     }
 
     /**

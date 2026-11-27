@@ -8,6 +8,8 @@ use Ship\Config\ShipConfig;
 use Ship\Contracts\ConfigAwareService;
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\NeedsAppUrl;
+use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Frameworks\Frameworks;
 use Ship\Services\ServiceRegistry;
@@ -18,8 +20,8 @@ use Ship\Services\ServiceRegistry;
  *
  * - .env: the selected services' development defaults, including any references they need.
  * - .env.example: the development keys, with safe defaults supplied by Ship.
- * - .env.production: the settings a release can't run without (the services' credentials, the
- *   framework's own), empty: a release still refuses until they're filled in.
+ * - .env.production: populated development keys plus release requirements, with known production
+ *   defaults where available.
  *
  * Existing values are kept. A key that's only commented out counts as missing.
  */
@@ -37,7 +39,7 @@ final class ProjectEnv
     public static function development(ShipConfig $config, ServiceRegistry $registry): array
     {
         $values = [];
-        $variables = self::environmentVariables($config, $registry);
+        $variables = self::environmentVariables($config, $registry, ShipEnvironment::Development);
 
         foreach ($variables as $key => $expression) {
             // A compound value can refer to a Compose setting that otherwise lives only in
@@ -127,6 +129,63 @@ final class ProjectEnv
         return $settings;
     }
 
+    /**
+     * @param array<string, string> $current
+     * @param array<string, string> $fixed
+     * @param list<string> $required
+     * @return array<string, string>
+     */
+    public static function production(array $current, array $fixed, array $required): array
+    {
+        $populated = array_filter($current, static fn (string $value): bool => $value !== '');
+        // Vite reads this file during the build. The browser needs the deployment's public URL.
+        $defaults = array_filter(
+            array_intersect_key($fixed, $populated),
+            static fn (string $key): bool => !str_starts_with($key, 'VITE_'),
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        return array_replace(self::example($populated, $defaults), array_fill_keys($required, ''));
+    }
+
+    /** @return array<string, string> Environment key => names of the selected services that use it. */
+    public static function serviceDescriptions(ShipConfig $config, ServiceRegistry $registry, ShipEnvironment $environment): array
+    {
+        $descriptions = [];
+        foreach (self::selectedServices($config, $registry) as [$service, $instanceName]) {
+            $fragment = $service->composeFragment($environment, $instanceName);
+            if ($fragment === []) {
+                continue;
+            }
+
+            $variables = $service->environmentVariables($instanceName);
+            $keys = array_fill_keys(array_keys($variables), true);
+            if ($service instanceof NeedsAppUrl) {
+                $keys += array_fill_keys($service->appUrlVariables(), true);
+            }
+            // Include settings Compose reads for the service itself, such as host ports and
+            // server-only credentials, as well as what the service injects into the app.
+            $addReferences = static function (mixed $value) use (&$keys): void {
+                if (is_string($value)) {
+                    preg_match_all('/(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)/', $value, $matches);
+                    $keys += array_fill_keys($matches[1], true);
+                }
+            };
+            array_walk($variables, $addReferences);
+            array_walk_recursive($fragment, $addReferences);
+
+            $label = $service->label();
+            if ($instanceName !== null) {
+                $label .= " ({$instanceName})";
+            }
+            foreach (array_keys($keys) as $key) {
+                $descriptions[$key][$label] = true;
+            }
+        }
+
+        return array_map(static fn (array $labels): string => implode(', ', array_keys($labels)), $descriptions);
+    }
+
     public static function containsCredentials(string $key, string $value): bool
     {
         return preg_match('/(?:^|_)(?:KEY|PASSWORD|PASSWD|PWD|PASS|SECRET|TOKEN|CREDENTIALS?|AUTH|DSN)(?:_|$)/i', $key) === 1
@@ -139,10 +198,10 @@ final class ProjectEnv
      *
      * @return array<string, string>
      */
-    public static function fixed(ShipConfig $config, ServiceRegistry $registry): array
+    public static function fixed(ShipConfig $config, ServiceRegistry $registry, ShipEnvironment $environment = ShipEnvironment::Development): array
     {
         return array_filter(
-            self::environmentVariables($config, $registry),
+            self::environmentVariables($config, $registry, $environment),
             static fn (string $expression): bool => !str_contains($expression, '${'),
         );
     }
@@ -238,9 +297,32 @@ final class ProjectEnv
      *
      * @return array<string, string>
      */
-    private static function environmentVariables(ShipConfig $config, ServiceRegistry $registry): array
+    private static function environmentVariables(ShipConfig $config, ServiceRegistry $registry, ShipEnvironment $environment): array
     {
         $variables = [];
+        foreach (self::selectedServices($config, $registry) as [$service, $instanceName]) {
+            $fragment = (!$environment->isDevelopment() || $config->serviceNames !== [])
+                ? $service->composeFragment($environment, $instanceName)
+                : [];
+            if (!$environment->isDevelopment() && $fragment === []) {
+                continue;
+            }
+            $settings = $service->environmentVariables($instanceName);
+            foreach (array_keys($fragment) as $name) {
+                $renamed = $config->serviceNames[$name] ?? $name;
+                if ($renamed !== $name) {
+                    $settings = self::renameHostnameReferences($settings, $name, $renamed);
+                }
+            }
+            $variables += $settings;
+        }
+
+        return $variables;
+    }
+
+    /** @return iterable<array{ServiceDefinition, ?string}> */
+    private static function selectedServices(ShipConfig $config, ServiceRegistry $registry): iterable
+    {
         $instances = [
             ...array_map(static fn (string $key): array => [$key, null], array_values($config->services)),
             ...array_map(static fn (array $instance): array => [$instance['service'], $instance['name']], $config->additionalServices),
@@ -256,21 +338,8 @@ final class ProjectEnv
                 $service = $service->withConfig($config);
             }
 
-            // A service that runs only in development still sets its settings there (Mailpit's
-            // MAIL_HOST): .env is development's file.
-            $environment = $service->environmentVariables($instanceName);
-            if ($config->serviceNames !== []) {
-                foreach (array_keys($service->composeFragment(ShipEnvironment::Development, $instanceName)) as $name) {
-                    $renamed = $config->serviceNames[$name] ?? $name;
-                    if ($renamed !== $name) {
-                        $environment = self::renameHostnameReferences($environment, $name, $renamed);
-                    }
-                }
-            }
-            $variables += $environment;
+            yield [$service, $instanceName];
         }
-
-        return $variables;
     }
 
     /**

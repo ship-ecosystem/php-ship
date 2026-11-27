@@ -233,8 +233,9 @@ final class ConfigTestCommand extends Command
         }
 
         $fixed = ProjectEnv::fixed($config, $registry);
-        foreach (['.env.example', '.env', '.env.production'] as $file) {
-            foreach (ProjectEnv::conflicts($this->projectRoot . '/' . $file, $fixed) as $key => [$theirs, $ships]) {
+        $productionFixed = ProjectEnv::fixed($config, $registry, ShipEnvironment::Production);
+        foreach (['.env.example' => $fixed, '.env' => $fixed, '.env.production' => $productionFixed] as $file => $settings) {
+            foreach (ProjectEnv::conflicts($this->projectRoot . '/' . $file, $settings) as $key => [$theirs, $ships]) {
                 $output->writeln("<comment>ship: {$file} sets {$key}={$theirs}, but ship's containers use {$key}={$ships}; the file's value only applies outside them.</comment>");
             }
         }

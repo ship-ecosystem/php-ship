@@ -657,22 +657,34 @@ final class InitCommand extends Command
             static fn (?string $label): bool => $label !== null,
         )));
         self::addMissingEnvSettings($env, $development, 'Added by ship init for ' . implode(', ', $labels));
-        self::addMissingEnvSettings($example, ProjectEnv::example(EnvFile::parse($env), $development), 'Added by ship init from the project environment');
+        $current = EnvFile::parse($env);
+        self::addMissingEnvSettings($example, ProjectEnv::example($current, $development), 'Added by ship init from the project environment');
         $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
-        self::addMissingEnvSettings($production, array_fill_keys($required, ''), 'Required by a release (ship init)');
+        $productionFixed = ProjectEnv::fixed($config, $this->registry, ShipEnvironment::Production);
+        $productionSettings = ProjectEnv::production($current, $productionFixed, $required);
+        self::addMissingEnvSettings($production, $productionSettings, 'Added by ship init for production');
         EnvFile::organize($example);
         EnvFile::organize($production);
 
-        $fixed = ProjectEnv::fixed($config, $this->registry);
+        $developmentFixed = ProjectEnv::fixed($config, $this->registry);
+        $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development);
+        $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production);
         $hasOverrides = false;
         foreach ($paths as $index => $path) {
-            $hasOverrides = self::showEnvSettings($ui, $path, $before[$index], $fixed) || $hasOverrides;
+            $hasOverrides = self::showEnvSettings(
+                $ui,
+                $path,
+                $before[$index],
+                $path === $production ? $productionFixed : $developmentFixed,
+                $path === $production ? $productionDescriptions : $developmentDescriptions,
+            ) || $hasOverrides;
         }
         if ($hasOverrides) {
             $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
         }
-        if ($required !== [] && array_diff($required, array_keys($before[2])) !== []) {
-            $ui->info('Fill in the new .env.production settings before running `ship release`.');
+        $placeholders = array_filter($productionSettings, static fn (string $value): bool => $value === '');
+        if (array_diff_key($placeholders, $before[2]) !== []) {
+            $ui->info('Set the new .env.production values for your deployment before running `ship release`.');
         }
     }
 
@@ -689,29 +701,38 @@ final class InitCommand extends Command
     /**
      * @param array<string, string> $before
      * @param array<string, string> $fixed
+     * @param array<string, string> $descriptions
      */
-    private static function showEnvSettings(Ui $ui, string $path, array $before, array $fixed): bool
+    private static function showEnvSettings(Ui $ui, string $path, array $before, array $fixed, array $descriptions): bool
     {
         $settings = EnvFile::parse($path);
         $conflicts = ProjectEnv::conflicts($path, $fixed);
+        $added = array_diff_key($settings, $before);
         ksort($settings, SORT_STRING);
+        $headers = ['Key', 'Current value', 'Description'];
+        if ($added !== []) {
+            $headers[] = 'Status';
+        }
         $rows = [];
         foreach ($settings as $key => $value) {
             $shown = match (true) {
                 $value === '' => '(empty)',
-                ProjectEnv::containsCredentials($key, $value) => '(hidden)',
+                ProjectEnv::containsCredentials($key, $value) => '******',
                 default => (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $value),
             };
-            $added = !array_key_exists($key, $before);
-            $row = [$key . (isset($conflicts[$key]) ? ' *' : ''), mb_strimwidth($shown, 0, 48, '…'), $added ? 'Added' : ''];
-            $rows[] = array_map(static function (string $cell) use ($added): string {
-                $escaped = OutputFormatter::escape($cell);
-
-                return $added ? "<fg=green>{$escaped}</>" : $escaped;
-            }, $row);
+            $description = OutputFormatter::escape($descriptions[$key] ?? '');
+            $row = [
+                $key . (isset($conflicts[$key]) ? ' *' : ''),
+                OutputFormatter::escape(mb_strimwidth($shown, 0, 48, '…')),
+                $description === '' ? '' : "<fg=cyan>{$description}</>",
+            ];
+            if ($added !== []) {
+                $row[] = isset($added[$key]) ? 'Added' : '';
+            }
+            $rows[] = $row;
         }
         $ui->info(basename($path));
-        $ui->table(['Key', 'Current value', 'Status'], $rows);
+        $ui->table($headers, $rows);
 
         return $conflicts !== [];
     }
