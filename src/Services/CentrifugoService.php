@@ -99,7 +99,6 @@ final class CentrifugoService implements ServiceDefinition, ExposesHttp, ConfigA
                         'CENTRIFUGO_ADMIN_SECRET' => 'ship-centrifugo-admin-secret',
                     ] : []),
                 ],
-                // 8001 on the host, so it doesn't collide with an Octane app's 8000.
                 'ports' => [DevPortBinding::bind('${CENTRIFUGO_PORT:-8001}:8000', $environment)],
                 // Started after the project's Redis, in case the Redis engine is on. A plain
                 // ordering, not a health condition: with the memory engine Centrifugo doesn't need it.

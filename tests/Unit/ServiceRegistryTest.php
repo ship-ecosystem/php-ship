@@ -15,6 +15,7 @@ use Ship\Services\MailpitService;
 use Ship\Services\MariaDbService;
 use Ship\Services\MeilisearchService;
 use Ship\Services\MemcachedService;
+use Ship\Services\MercureService;
 use Ship\Services\MongoDbService;
 use Ship\Services\MySqlService;
 use Ship\Services\NodeService;
@@ -120,6 +121,7 @@ final class ServiceRegistryTest extends TestCase
         yield 'NodeService' => [NodeService::class];
         yield 'ReverbService' => [ReverbService::class];
         yield 'CentrifugoService' => [CentrifugoService::class];
+        yield 'MercureService' => [MercureService::class];
         yield 'RabbitMqService' => [RabbitMqService::class];
     }
 
@@ -138,6 +140,6 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(26, ServiceRegistry::defaults());
+        self::assertCount(27, ServiceRegistry::defaults());
     }
 }

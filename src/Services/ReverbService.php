@@ -8,6 +8,7 @@ use Ship\Contracts\ExposesHttp;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\DevPortBinding;
+use Ship\Docker\EnvFile;
 use Ship\Docker\Healthchecks;
 
 /**
@@ -17,6 +18,35 @@ use Ship\Docker\Healthchecks;
  */
 final class ReverbService implements ServiceDefinition, ExposesHttp
 {
+    public const INSTALL = 'php ship.php run php artisan install:broadcasting --reverb';
+
+    public const INSTALL_CREDENTIALS = 'php ship.php run php artisan reverb:install';
+
+    public const RESTORE_BOOTSTRAP_DRIVER = 'Before retrying, set BROADCAST_CONNECTION=log in .env (BROADCAST_DRIVER=log on older Laravel apps).';
+
+    public static function usesReverbDriver(string $projectRoot): bool
+    {
+        $settings = EnvFile::parse($projectRoot . '/.env');
+
+        return ($settings['BROADCAST_CONNECTION'] ?? null) === 'reverb' || ($settings['BROADCAST_DRIVER'] ?? null) === 'reverb';
+    }
+
+    public static function isConfigured(string $projectRoot): bool
+    {
+        if (!is_dir($projectRoot . '/vendor/laravel/reverb') || !is_file($projectRoot . '/config/reverb.php')) {
+            return false;
+        }
+
+        $settings = EnvFile::parse($projectRoot . '/.env');
+        foreach (['REVERB_APP_ID', 'REVERB_APP_KEY', 'REVERB_APP_SECRET'] as $key) {
+            if (($settings[$key] ?? '') === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public function key(): string
     {
         return 'reverb';
@@ -59,7 +89,6 @@ final class ReverbService implements ServiceDefinition, ExposesHttp
     public function environmentVariables(?string $instanceName = null): array
     {
         return [
-            'BROADCAST_CONNECTION' => 'reverb',
             // Server-to-server: "app" reaches Reverb over the Docker network by its compose
             // service name.
             'REVERB_HOST' => 'reverb',

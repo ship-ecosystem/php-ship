@@ -29,6 +29,31 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
         ];
     }
 
+    /** @return list<string> Commands needed before starting the selected Octane runtime. */
+    public static function octaneSetupCommands(string $projectRoot, ?string $runtime): array
+    {
+        $server = match ($runtime) {
+            'octane-swoole' => 'swoole',
+            'octane-roadrunner' => 'roadrunner',
+            'octane-frankenphp' => 'frankenphp',
+            default => null,
+        };
+        if ($server === null || !is_file($projectRoot . '/artisan')) {
+            return [];
+        }
+
+        $install = "php ship.php run php artisan octane:install --server={$server}";
+        if (!is_dir($projectRoot . '/vendor/laravel/octane')) {
+            $composer = ComposerPackages::has($projectRoot, 'laravel/octane')
+                ? 'php ship.php run composer install'
+                : 'php ship.php run composer require laravel/octane';
+
+            return [$composer, $install];
+        }
+
+        return is_file($projectRoot . '/config/octane.php') ? [] : [$install];
+    }
+
     /**
      * `optimize` caches config/routes/views using the real env vars, which is why it runs at
      * container boot rather than build time.

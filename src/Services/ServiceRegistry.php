@@ -94,6 +94,7 @@ final class ServiceRegistry
             new NodeService(),
             new ReverbService(),
             new CentrifugoService(),
+            new MercureService(),
             new RabbitMqService(),
         ];
     }

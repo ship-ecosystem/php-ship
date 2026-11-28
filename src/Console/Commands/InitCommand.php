@@ -14,9 +14,11 @@ use Ship\Docker\EnvFile;
 use Ship\Docker\PhpExtensions;
 use Ship\Docker\ProjectEnv;
 use Ship\Frameworks\Frameworks;
+use Ship\Frameworks\LaravelAdapter;
 use Ship\Node\PackageManager;
 use Ship\Node\PackageManagerVersions;
 use Ship\Services\OctaneSwooleService;
+use Ship\Services\ReverbService;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\PhpSecurityFloor;
 use Ship\Support\ShipVersion;
@@ -67,7 +69,7 @@ final class InitCommand extends Command
         if (is_file($path) && ShipConfig::tryFromFile($path) === null) {
             json_decode((string) file_get_contents($path));
             $output->writeln(sprintf(
-                '<error>ship: ship.json can\'t be read (%s), so `ship init` stops rather than replace it and lose its settings. Fix it, or move it away to start over.</error>',
+                '<error>ship: ship.json can\'t be read (%s), so `php ship.php init` stops rather than replace it and lose its settings. Fix it, or move it away to start over.</error>',
                 json_last_error() === JSON_ERROR_NONE ? 'it isn\'t a JSON object' : json_last_error_msg(),
             ));
 
@@ -77,8 +79,8 @@ final class InitCommand extends Command
         $ui = ($this->ui)($input, $output);
         // The questions get a clean screen; the terminal's earlier content comes back with the
         // summary below it (see Ui::enterFullScreen()).
-        $ui->enterFullScreen('ship init was cancelled: nothing was written.');
-        $ui->intro('ship init');
+        $ui->enterFullScreen('Ship setup was cancelled: nothing was written.');
+        $ui->intro('Ship setup');
 
         $existing = $this->readExistingConfig();
 
@@ -293,7 +295,7 @@ final class InitCommand extends Command
         }
 
         if ($ui->rich) {
-            $ui->intro('ship init');
+            $ui->intro('Ship setup');
         }
 
         $selected = self::selectedServices($answers);
@@ -339,9 +341,11 @@ final class InitCommand extends Command
             processHttp: $processes['http'],
             processHealthchecks: $processes['healthchecks'],
         );
-        $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): void {
+        $launcherCreated = $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): bool {
             $config->toFile($this->projectRoot . '/ship.json');
             $this->publishStubs($selected, $additionalServices, $config->serviceNames['app'] ?? 'app');
+
+            return $this->publishLauncher();
         });
 
         foreach ($additionalServices as $instance) {
@@ -363,9 +367,19 @@ final class InitCommand extends Command
 
         $this->updateEnvFiles($ui, $config);
         $this->warnAboutViteDevServerConfigIfNeeded($ui);
-        $this->warnAboutReverbSetupIfNeeded($ui, $selected);
+        $octaneSetup = LaravelAdapter::octaneSetupCommands($this->projectRoot, $selected['runtime'] ?? null);
+        if ($octaneSetup !== []) {
+            $ui->warning('Set up Laravel Octane before running `php ship.php up`.');
+            $ui->code(implode("\n", $octaneSetup));
+        }
+        $needsReverbSetup = $this->warnAboutReverbSetupIfNeeded($ui, $selected);
+        if ($launcherCreated) {
+            $ui->info('Created ship.php. Run commands with `php ship.php <command>`.');
+        }
 
-        $ui->outro('Wrote ship.json and ship/. Run `ship up` to build and start it.');
+        $ui->outro($octaneSetup !== [] || $needsReverbSetup
+            ? 'Wrote ship.json and ship/. Run `php ship.php up` after completing the setup above.'
+            : 'Wrote ship.json and ship/. Run `php ship.php up` to build and start it.');
 
         return Command::SUCCESS;
     }
@@ -642,33 +656,28 @@ final class InitCommand extends Command
         $paths = [$env, $example, $production];
         $before = array_map(EnvFile::parse(...), $paths);
 
-        $centrifugoSelected = in_array('centrifugo', $config->services, true) || in_array('centrifugo', array_column($config->additionalServices, 'service'), true);
-        ProjectEnv::syncCentrifugoDefaults($env, $centrifugoSelected);
-        ProjectEnv::syncCentrifugoDefaults($example, $centrifugoSelected);
-
         if (!is_file($env) && is_file($example)) {
             copy($example, $env);
         }
         $frameworks = Frameworks::detected($this->projectRoot, $this->extensionFrameworkAdapters);
         $ports = ProjectEnv::applicationPorts($config, $this->registry, $this->projectRoot);
         $serviceDefaults = ProjectEnv::development($config, $this->registry);
-        $application = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, EnvFile::parse($env));
-        $exampleApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $before[1]);
+        $developmentSettings = EnvFile::parse($env);
+        $exampleSettings = EnvFile::parse($example);
+        $application = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $developmentSettings);
+        $exampleApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $exampleSettings);
         $productionApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Production, $ports, $before[2]);
-        $labels = array_values(array_unique(array_filter(
-            array_map(
-                fn (string $key): ?string => $this->registry->has($key) ? $this->registry->get($key)->label() : null,
-                [...array_values($config->services), ...array_column($config->additionalServices, 'service')],
-            ),
-            static fn (?string $label): bool => $label !== null,
-        )));
-        $comment = $labels === [] ? 'Added by ship init' : 'Added by ship init for ' . implode(', ', $labels);
-        self::addMissingEnvSettings($env, $serviceDefaults + $application['values'], $comment);
+        $developmentManaged = ProjectEnv::managed($config, $this->registry, ShipEnvironment::Development);
+        $exampleManaged = array_filter($developmentManaged, static fn (string $value, string $key): bool => !ProjectEnv::containsCredentials($key, $value), ARRAY_FILTER_USE_BOTH);
+        $productionManaged = ProjectEnv::managed($config, $this->registry, ShipEnvironment::Production);
+        EnvFile::update($env, $serviceDefaults + $application['values'], $developmentManaged + ProjectEnv::localUrls($frameworks, $ports, $developmentSettings));
         $current = EnvFile::parse($env);
-        self::addMissingEnvSettings($example, ProjectEnv::example($current, $serviceDefaults + $exampleApplication['values']), 'Added by ship init from the project environment');
+        EnvFile::update(
+            $example,
+            ProjectEnv::example($current, $serviceDefaults + $exampleApplication['values']),
+            $exampleManaged + ProjectEnv::localUrls($frameworks, $ports, $exampleSettings),
+        );
         $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
-        $productionFixed = ProjectEnv::fixed($config, $this->registry, ShipEnvironment::Production);
-        $developmentFixed = ProjectEnv::fixed($config, $this->registry);
         $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development);
         $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production);
         $toolKeys = ProjectEnv::developmentToolKeys();
@@ -678,92 +687,81 @@ final class InitCommand extends Command
             $productionApplication['values'],
             array_fill_keys([...$required, 'APP_URL'], true),
         );
-        // Remove stale tool settings and placeholders while preserving explicitly configured
-        // production settings that can also be used independently, such as an SMTP host.
-        EnvFile::removeWhere($production, static fn (string $key, string $value): bool => isset($developmentOnly[$key]) && ($value === '' || isset($toolKeys[$key])));
-        $productionSettings = ProjectEnv::production(array_diff_key($current, $developmentOnly), $productionFixed, $required, $productionApplication['values']);
-        self::addMissingEnvSettings($production, $productionSettings, 'Added by ship init for production');
+        // Keep existing settings for services outside Ship. For selected development tools,
+        // retain explicit production settings that can be used independently, such as SMTP.
+        EnvFile::removeWhere($production, static fn (string $key, string $value): bool => isset($developmentOnly[$key], $developmentDescriptions[$key]) && ($value === '' || isset($toolKeys[$key])));
+        $productionSettings = ProjectEnv::production(array_diff_key($current, $developmentOnly), $productionManaged, $required, $productionApplication['values']);
+        EnvFile::update($production, $productionSettings, array_diff_key($productionManaged, array_fill_keys($required, true)));
 
-        EnvFile::organize($example, ProjectEnv::sections($developmentDescriptions));
-        EnvFile::organize($production, ProjectEnv::sections($productionDescriptions));
+        EnvFile::organize($env, ProjectEnv::sections($developmentDescriptions), $developmentManaged);
+        EnvFile::organize($example, ProjectEnv::sections($developmentDescriptions), $exampleManaged);
+        EnvFile::organize($production, ProjectEnv::sections($productionDescriptions), $productionManaged);
 
         $descriptions = [
             $developmentDescriptions + $application['descriptions'],
             $developmentDescriptions + $exampleApplication['descriptions'],
             $productionDescriptions + $productionApplication['descriptions'],
         ];
-        $hasOverrides = false;
         foreach ($paths as $index => $path) {
-            $hasOverrides = self::showEnvSettings(
-                $ui,
-                $path,
-                $before[$index],
-                $path === $production ? $productionFixed : $developmentFixed,
-                $descriptions[$index],
-            ) || $hasOverrides;
-        }
-        if ($hasOverrides) {
-            $ui->info('Inside Ship containers, the generated Compose values take priority for settings marked *.');
+            self::showEnvSettings($ui, $path, $before[$index], $descriptions[$index]);
         }
         if (($application['descriptions']['APP_KEY'] ?? null) === 'Laravel' && ($current['APP_KEY'] ?? null) === '' && !isset($before[0]['APP_KEY'])) {
-            $ui->info('Run `ship run php artisan key:generate` to set the local APP_KEY.');
+            $ui->info('Run `php ship.php run php artisan key:generate` to set the local APP_KEY.');
         }
         if (($application['descriptions']['SIGNING_KEY'] ?? null) === 'Tempest' && ($current['SIGNING_KEY'] ?? null) === '' && !isset($before[0]['SIGNING_KEY'])) {
-            $ui->info('Run `ship run php tempest key:generate` to set the local SIGNING_KEY.');
+            $ui->info('Run `php ship.php run php tempest key:generate` to set the local SIGNING_KEY.');
         }
         $placeholders = array_filter($productionSettings, static fn (string $value): bool => $value === '');
         if (array_diff_key($placeholders, $before[2]) !== []) {
-            $ui->info('Set the new .env.production values for your deployment before running `ship release`.');
-        }
-    }
-
-    /** @param array<string, string> $settings */
-    private static function addMissingEnvSettings(string $path, array $settings, string $comment): void
-    {
-        $missing = ProjectEnv::missingFrom($path, array_keys($settings));
-        ProjectEnv::append($path, $comment, array_intersect_key($settings, array_flip($missing)));
-        if (!is_file($path)) {
-            touch($path);
+            $ui->info('Set the new .env.production values for your deployment before running `php ship.php release`.');
         }
     }
 
     /**
      * @param array<string, string> $before
-     * @param array<string, string> $fixed
      * @param array<string, string> $descriptions
      */
-    private static function showEnvSettings(Ui $ui, string $path, array $before, array $fixed, array $descriptions): bool
+    private static function showEnvSettings(Ui $ui, string $path, array $before, array $descriptions): void
     {
         $settings = EnvFile::parse($path);
-        $conflicts = ProjectEnv::conflicts($path, $fixed);
-        $added = array_diff_key($settings, $before);
-        ksort($settings, SORT_STRING);
-        $headers = ['Key', 'Current value', 'Description'];
-        if ($added !== []) {
+        $removed = array_diff_key($before, $settings);
+        $hasChanges = $removed !== [] || array_diff_assoc($settings, $before) !== [];
+        $headers = ['Key', $removed === [] ? 'Current value' : 'Value', 'Description'];
+        if ($hasChanges) {
             $headers[] = 'Status';
         }
         $rows = [];
-        foreach ($settings as $key => $value) {
+        foreach ($settings + $removed as $key => $value) {
+            $status = match (true) {
+                isset($removed[$key]) => 'Removed',
+                !isset($before[$key]) => 'Added',
+                $value !== $before[$key] => 'Updated',
+                default => '',
+            };
+            $color = match ($status) {
+                'Updated' => 'yellow',
+                'Removed' => 'red',
+                default => null,
+            };
             $shown = match (true) {
                 $value === '' => '',
                 ProjectEnv::containsCredentials($key, $value) => '******',
                 default => (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $value),
             };
+            $shown = OutputFormatter::escape(mb_strimwidth($shown, 0, 48, '…'));
             $description = OutputFormatter::escape($descriptions[$key] ?? '');
             $row = [
-                $key . (isset($conflicts[$key]) ? ' *' : ''),
-                OutputFormatter::escape(mb_strimwidth($shown, 0, 48, '…')),
+                $key,
+                $color === null || $shown === '' ? $shown : "<fg={$color}>{$shown}</>",
                 $description === '' ? '' : "<fg=cyan>{$description}</>",
             ];
-            if ($added !== []) {
-                $row[] = isset($added[$key]) ? 'Added' : '';
+            if ($hasChanges) {
+                $row[] = $color === null ? $status : "<fg={$color}>{$status}</>";
             }
             $rows[] = $row;
         }
         $ui->info(basename($path));
         $ui->table($headers, $rows);
-
-        return $conflicts !== [];
     }
 
     /**
@@ -783,7 +781,7 @@ final class InitCommand extends Command
         }
 
         $ui->warning(sprintf(
-            'This project uses Vite. Its dev server (`ship npm run dev`) needs one addition to %s '
+            'This project uses Vite. Its dev server (`php ship.php npm run dev`) needs one addition to %s '
             . 'to be reachable from your browser through Docker -- add this to the `server` option:',
             $configPath !== null ? basename($configPath) : 'vite.config.js',
         ));
@@ -804,18 +802,23 @@ final class InitCommand extends Command
      *
      * @param array<string, string> $selected
      */
-    private function warnAboutReverbSetupIfNeeded(Ui $ui, array $selected): void
+    private function warnAboutReverbSetupIfNeeded(Ui $ui, array $selected): bool
     {
-        if (($selected['broadcasting'] ?? null) !== 'reverb') {
-            return;
+        if (($selected['broadcasting'] ?? null) !== 'reverb' || ReverbService::isConfigured($this->projectRoot)) {
+            return false;
         }
 
-        if (is_dir($this->projectRoot . '/vendor/laravel/reverb') && ReverbSetupCommand::isConfigured($this->projectRoot)) {
-            return;
+        $ui->warning('Set up laravel/reverb and its app credentials before running `php ship.php up`.');
+        if (ReverbService::usesReverbDriver($this->projectRoot)) {
+            $ui->info(ReverbService::RESTORE_BOOTSTRAP_DRIVER);
+        }
+        $ui->code(ReverbService::INSTALL);
+        if (is_dir($this->projectRoot . '/vendor/laravel/reverb')) {
+            $ui->info('If credentials are still missing afterward, set the broadcast driver back to log in .env, then run the Reverb installer.');
+            $ui->code(ReverbService::INSTALL_CREDENTIALS);
         }
 
-        $ui->warning('Set up laravel/reverb and its app credentials before running `ship up`.');
-        $ui->code('ship reverb:setup');
+        return true;
     }
 
     /**
@@ -999,7 +1002,7 @@ final class InitCommand extends Command
             'Silo publishes two images of the same release. The standard one is built on RHEL 9, '
                 . 'which requires a CPU with the x86-64-v2 instruction set: on an older CPU, or a '
                 . 'virtual machine that exposes a generic CPU model, its container fails to start. '
-                . 'The distroless one has no such requirement, but no shell either, so `ship shell` '
+                . 'The distroless one has no such requirement, but no shell either, so `php ship.php shell` '
                 . 'can\'t open one in it.',
             'Pick distroless if any machine that will run this stack (yours, a teammate\'s, the '
                 . 'production server) might be affected. On Linux, check a machine with '
@@ -1075,7 +1078,7 @@ final class InitCommand extends Command
             self::PACKAGE_MANAGERS,
             $default,
             match (true) {
-                $current->problem() !== null => 'Mixed lockfiles; finish with ship package-manager',
+                $current->problem() !== null => 'Mixed lockfiles; finish with php ship.php package-manager',
                 $current->tool() !== null => "The project uses {$current->tool()} now",
                 default => 'The project has no lockfile yet',
             },
@@ -1103,7 +1106,7 @@ final class InitCommand extends Command
 
             if ($spec === null) {
                 $ui->warning(sprintf(
-                    "Couldn't look up %s's current version (is the network down?), so package.json is unchanged. Run `ship package-manager %s` after `ship up` to %s.",
+                    "Couldn't look up %s's current version (is the network down?), so package.json is unchanged. Run `php ship.php package-manager %s` after `php ship.php up` to %s.",
                     $choice,
                     $choice,
                     $switching ? 'switch the project to it' : 'record it',
@@ -1117,7 +1120,7 @@ final class InitCommand extends Command
         }
 
         if ($switching) {
-            $ui->note("Switching the project to {$choice} removes the old lockfile and node_modules and reinstalls, in the container: run `ship up`, then `ship package-manager {$choice}`.");
+            $ui->note("Switching the project to {$choice} removes the old lockfile and node_modules and reinstalls, in the container: run `php ship.php up`, then `php ship.php package-manager {$choice}`.");
         }
     }
 
@@ -1177,6 +1180,47 @@ final class InitCommand extends Command
         $this->ensureGitignoreExcludesSecrets();
     }
 
+    private function publishLauncher(): bool
+    {
+        $path = $this->projectRoot . '/ship.php';
+        if (file_exists($path) || is_link($path)) {
+            return false;
+        }
+
+        $autoload = $GLOBALS['_composer_autoload_path'] ?? null;
+        $filesystem = new Filesystem();
+        $autoloadExpression = "__DIR__ . '/vendor/autoload.php'";
+        if (is_string($autoload) && $filesystem->isAbsolutePath($autoload)) {
+            $directory = $filesystem->makePathRelative(dirname($autoload), $this->projectRoot);
+            $autoloadExpression = $filesystem->isAbsolutePath($directory)
+                ? var_export($directory . basename($autoload), true)
+                : '__DIR__ . ' . var_export('/' . $directory . basename($autoload), true);
+        }
+        $template = file_get_contents(dirname(__DIR__, 3) . '/stubs/ship-launcher.php');
+        if ($template === false) {
+            return false;
+        }
+        $contents = str_replace('SHIP_PROJECT_AUTOLOADER', $autoloadExpression, $template);
+
+        // Exclusive creation also protects a project file created while init was running.
+        $file = @fopen($path, 'xb');
+        if ($file === false) {
+            return false;
+        }
+        $written = fwrite($file, $contents);
+        fclose($file);
+        if ($written !== strlen($contents)) {
+            unlink($path);
+
+            return false;
+        }
+        if (DIRECTORY_SEPARATOR === '/') {
+            chmod($path, 0o755);
+        }
+
+        return true;
+    }
+
     /**
      * Keep the production credential source and release output out of the project's history.
      * Merge these rules into any existing .gitignore without overwriting project-owned entries.
@@ -1216,7 +1260,7 @@ final class InitCommand extends Command
             'mail' => ['Mail capture', 'Catches every email sent in development'],
             'testing' => ['Browser testing', ''],
             'frontend' => ['Frontend tooling', ''],
-            'broadcasting' => ['Broadcasting', 'WebSockets for real-time events'],
+            'broadcasting' => ['Broadcasting', 'WebSockets or server-sent events'],
             'broker' => ['Message broker', ''],
         ];
     }

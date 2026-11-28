@@ -49,6 +49,7 @@ final class ReverbServiceTest extends TestCase
         self::assertSame('reverb', $env['REVERB_HOST']);
         self::assertSame('localhost', $env['VITE_REVERB_HOST']);
         self::assertSame('${REVERB_PORT:-8080}', $env['VITE_REVERB_PORT']);
-        self::assertSame('reverb', $env['BROADCAST_CONNECTION']);
+        self::assertArrayNotHasKey('BROADCAST_CONNECTION', $env);
+        self::assertArrayNotHasKey('BROADCAST_DRIVER', $env);
     }
 }

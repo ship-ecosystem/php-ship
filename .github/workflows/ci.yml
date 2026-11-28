@@ -332,14 +332,13 @@ jobs:
           file_put_contents($path, $content);
           '
 
-      # Port 8000, not 80: with an Octane runtime there is no nginx, and "app" publishes
-      # ${APP_PORT:-8000}.
+      # Octane listens on 8000 inside the container and publishes port 80 on the host.
       - name: ship up builds and boots the Swoole runtime for real
         working-directory: /tmp/ci-fixture-swoole
         run: |
           php "$GITHUB_WORKSPACE/bin/ship" up
           for i in $(seq 1 10); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/ || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/ || true)
             [ "$code" = "200" ] && break
             sleep 3
           done

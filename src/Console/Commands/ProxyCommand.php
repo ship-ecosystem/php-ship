@@ -8,6 +8,7 @@ use Ship\Docker\ComposeCommand;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -54,15 +55,15 @@ final class ProxyCommand extends Command
             $refusal = PackageManager::inspect($this->projectRoot)->refusal($this->packageManager);
 
             if ($refusal !== null) {
-                $output->writeln("<error>ship: {$refusal}</error>");
+                $output->writeln('<comment>ship: warning: ' . OutputFormatter::escape($refusal) . '</comment>');
 
                 return Command::FAILURE;
             }
         }
 
         if (!is_file($this->projectRoot . '/' . ComposeCommand::DEVELOPMENT_COMPOSE_FILE)) {
-            $output->writeln("<error>ship: {$this->getName()} needs the development container.</error>");
-            $output->writeln("Run `ship run {$this->binary} …` for a one-off command before `ship up`.");
+            $output->writeln("<comment>ship: warning: {$this->getName()} needs the development container.</comment>");
+            $output->writeln("Run `php ship.php run {$this->binary} …` for a one-off command before `php ship.php up`.");
 
             return Command::FAILURE;
         }

@@ -50,9 +50,10 @@ final class ApplicationTest extends TestCase
     {
         $application = new Application($this->projectRoot);
 
-        foreach (['init', 'up', 'down', 'exec', 'shell', 'logs', 'db', 'composer', 'npm', 'config:test'] as $name) {
+        foreach (['init', 'up', 'down', 'ps', 'exec', 'shell', 'logs', 'db', 'composer', 'npm', 'check'] as $name) {
             self::assertTrue($application->has($name), "Expected \"{$name}\" to be registered.");
         }
+        self::assertSame($application->get('check'), $application->get('config:test'));
     }
 
     public function test_bare_help_lists_available_commands_without_a_list_command(): void
@@ -63,10 +64,12 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $tester->run(['--help' => true]));
         $overview = $tester->getDisplay();
+        self::assertStringContainsString('php ship.php command [options] [arguments]', $overview);
         self::assertStringContainsString('Available commands:', $overview);
-        self::assertStringContainsString('config:test', $overview);
+        self::assertMatchesRegularExpression('/^  check {2,}/m', $overview);
         self::assertStringNotContainsString('list command', $overview);
         self::assertFalse($application->has('list'));
+        self::assertFalse($application->has('reverb:setup'));
 
         self::assertSame(0, $tester->run([]));
         self::assertSame($overview, $tester->getDisplay());
@@ -76,11 +79,12 @@ final class ApplicationTest extends TestCase
     {
         $application = new Application($this->projectRoot);
         $application->setAutoExit(false);
+        $application->addCommand(new Command('maintenance:report'));
         $output = new BufferedOutput();
 
-        self::assertSame(0, $application->run(new ArgvInput(['ship', '-h', '--format', 'json', '--namespace=config', '--short']), $output));
+        self::assertSame(0, $application->run(new ArgvInput(['ship', '-h', '--format', 'json', '--namespace=maintenance', '--short']), $output));
         $overview = json_decode($output->fetch(), associative: true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame(['config:test'], array_column($overview['commands'], 'name'));
+        self::assertSame(['maintenance:report'], array_column($overview['commands'], 'name'));
     }
 
     public function test_help_groups_commands_by_usage_and_lists_extension_commands(): void
@@ -93,7 +97,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(0, $tester->run(['--help' => true]));
         $overview = $tester->getDisplay();
         preg_match_all('/^  ([a-z][a-z:-]*) {2,}/m', $overview, $matches);
-        self::assertSame(['init', 'package-manager', 'reverb:setup', 'up', 'down'], array_slice($matches[1], 0, 5));
+        self::assertSame(['init', 'package-manager', 'up', 'down', 'ps', 'run'], array_slice($matches[1], 0, 6));
         self::assertMatchesRegularExpression('/Production\R  build[^\n]+\R  release /', $overview);
         self::assertMatchesRegularExpression('/Other commands\R  maintenance:report +Show a maintenance report/', $overview);
     }
@@ -110,6 +114,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $tester->run(['command' => 'help', 'command_name' => 'run']));
         self::assertStringContainsString('Run a command in a temporary development app container', $tester->getDisplay());
+        self::assertStringContainsString('php ship.php run composer install', $tester->getDisplay());
     }
 
     public function test_it_does_not_crash_when_ship_json_is_malformed(): void

@@ -238,7 +238,7 @@ final class ReleaseWriter
         $envNote = $env['file'] !== null
             ? "`.env` holds this release's production secrets (a copy of `.env.production`). Keep it private\n"
                 . "and don't commit or share it.\n"
-            : "This release has no `.env` (`ship release --no-env`). Before running the steps, provide every\n"
+            : "This release has no `.env` (`php ship.php release --no-env`). Before running the steps, provide every\n"
                 . "variable in release.json's `env.referenced` to Compose and every one in `env.keys` to the app,\n"
                 . "e.g. by writing a `.env` file here.\n";
 

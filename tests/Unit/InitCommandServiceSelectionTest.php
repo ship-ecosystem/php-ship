@@ -18,6 +18,7 @@ use Ship\Services\SupportsNamedInstances;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -78,6 +79,37 @@ final class InitCommandServiceSelectionTest extends TestCase
         $this->runInit(['None']);
 
         self::assertFileExists($this->projectRoot . '/ship/nginx/default.conf');
+    }
+
+    public function test_init_publishes_a_launcher_that_uses_the_project_directory(): void
+    {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        mkdir($this->projectRoot . '/vendor');
+        $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
+        file_put_contents($this->projectRoot . '/vendor/autoload.php', "<?php require {$autoload};\n");
+
+        $this->runInit(['None']);
+
+        $launcher = $this->projectRoot . '/ship.php';
+        self::assertFileExists($launcher);
+        $process = new Process([PHP_BINARY, $launcher, 'help', 'artisan'], dirname($this->projectRoot));
+        self::assertSame(0, $process->run(), $process->getErrorOutput());
+        self::assertStringContainsString('artisan', $process->getOutput());
+        if (DIRECTORY_SEPARATOR === '/') {
+            self::assertTrue(is_executable($launcher));
+        }
+    }
+
+    public function test_init_preserves_a_project_owned_ship_php_file(): void
+    {
+        $launcher = $this->projectRoot . '/ship.php';
+        $contents = '<?php echo "Owned by the project";';
+        file_put_contents($launcher, $contents);
+
+        $this->runInit(['None']);
+
+        self::assertSame($contents, file_get_contents($launcher));
     }
 
     /**

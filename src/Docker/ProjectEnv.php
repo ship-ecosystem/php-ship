@@ -24,14 +24,10 @@ use Ship\Services\ServiceRegistry;
  * - .env.production: populated development keys plus release requirements, with known production
  *   defaults where available.
  *
- * Existing values are kept. A key that's only commented out counts as missing.
+ * Ship reconciles container settings and local URLs while keeping project-specific values.
  */
 final class ProjectEnv
 {
-    private const GENERATED_CENTRIFUGO_PORT = 'CENTRIFUGO_PORT=8001';
-    private const GENERATED_CENTRIFUGO_URL = 'VITE_CENTRIFUGO_URL="ws://localhost:${CENTRIFUGO_PORT}/connection/websocket"';
-    private const GENERATED_MARKER = ' # Added by ship init';
-
     /** These application settings can still be configured independently of Dusk and Mailpit. */
     private const SHARED_DEVELOPMENT_KEYS = ['APP_URL', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_ENCRYPTION'];
 
@@ -77,8 +73,7 @@ final class ProjectEnv
      */
     public static function applicationSettings(string $projectRoot, array $frameworks, ShipEnvironment $environment, array $ports, array $current): array
     {
-        $port = filter_var($current['APP_PORT'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
-        $port = $port === false ? (int) ($ports['APP_PORT'] ?? '80') : $port;
+        $port = self::publishedPort($current['APP_PORT'] ?? $ports['APP_PORT'] ?? '80') ?? (int) ($ports['APP_PORT'] ?? '80');
         $url = $port === 80 ? 'http://localhost' : "http://localhost:{$port}";
         $values = $ports;
         $descriptions = array_fill_keys(array_keys($ports), 'Ship');
@@ -96,61 +91,47 @@ final class ProjectEnv
         return ['values' => $values, 'descriptions' => $descriptions];
     }
 
-    /** Repair or retire only Ship's generated port and browser URL. */
-    public static function syncCentrifugoDefaults(string $path, bool $selected): void
+    /**
+     * Correct local origins using the published port, including frameworks that name it differently.
+     * @param list<FrameworkAdapter> $frameworks
+     * @param array<string, string> $ports
+     * @param array<string, string> $current
+     * @return array<string, string>
+     */
+    public static function localUrls(array $frameworks, array $ports, array $current): array
     {
-        if (!is_file($path)) {
-            return;
+        $keys = ['APP_URL' => true];
+        foreach ($frameworks as $framework) {
+            if ($framework instanceof DescribesRelease && ($key = $framework->siteUrlSetting()) !== null) {
+                $keys[$key] = true;
+            }
         }
-
-        $contents = (string) file_get_contents($path);
-        $lines = explode("\n", $contents);
         $urls = [];
-        $ports = [];
-        $generatedBlock = false;
-        foreach ($lines as $index => $line) {
-            $line = rtrim($line, "\r");
-            if (preg_match('/^[A-Z][A-Z0-9_]*=/', $line) !== 1) {
-                $generatedBlock = str_starts_with($line, '# Added by ship init for ');
+        foreach (array_intersect_key($current, $keys) as $key => $url) {
+            if (preg_match('~^(https?)://(localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?=[/?#]|$)~i', $url, $match) !== 1) {
                 continue;
             }
-            $marked = str_ends_with($line, self::GENERATED_MARKER);
-            if (!$generatedBlock && !$marked) {
+            $https = strtolower($match[1]) === 'https';
+            $setting = $https ? 'APP_HTTPS_PORT' : 'APP_PORT';
+            if (!isset($ports[$setting])) {
                 continue;
             }
-            $assignment = $marked ? substr($line, 0, -strlen(self::GENERATED_MARKER)) : $line;
-            if ($assignment === self::GENERATED_CENTRIFUGO_URL) {
-                $urls[] = $index;
-            } elseif ($assignment === self::GENERATED_CENTRIFUGO_PORT) {
-                $ports[] = $index;
-            } else {
-                continue;
-            }
-            if ($selected) {
-                $lines[$index] = $assignment . self::GENERATED_MARKER . (str_ends_with($lines[$index], "\r") ? "\r" : '');
+            $configuredPort = $current[$setting] ?? '';
+            $port = self::publishedPort($configuredPort === '' ? $ports[$setting] : $configuredPort);
+            if ($port !== null) {
+                $suffix = $port === ($https ? 443 : 80) ? '' : ':' . $port;
+                $urls[$key] = $match[1] . '://' . $match[2] . $suffix . substr($url, strlen($match[0]));
             }
         }
 
-        if ($selected && $urls !== [] && self::missingFrom($path, ['CENTRIFUGO_PORT']) !== []) {
-            $ending = str_ends_with($lines[$urls[0]], "\r") ? "\r" : '';
-            array_splice($lines, $urls[0], 0, [self::GENERATED_CENTRIFUGO_PORT . self::GENERATED_MARKER . $ending]);
-        }
-        if (!$selected) {
-            foreach ($urls as $index) {
-                unset($lines[$index]);
-            }
-            // A project's custom URL may still use the old default port.
-            if (preg_match('/^\h*[^#\s][^\r\n]*\$\{?CENTRIFUGO_PORT\b/m', implode("\n", $lines)) !== 1) {
-                foreach ($ports as $index) {
-                    unset($lines[$index]);
-                }
-            }
-        }
+        return $urls;
+    }
 
-        $updated = implode("\n", $lines);
-        if ($updated !== $contents) {
-            file_put_contents($path, $updated);
-        }
+    private static function publishedPort(string $value): ?int
+    {
+        $port = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+
+        return $port === false ? null : $port;
     }
 
     /**
@@ -319,6 +300,23 @@ final class ProjectEnv
         );
     }
 
+    /** @return array<string, string> Values Compose controls, including derived URLs and ports. */
+    public static function managed(ShipConfig $config, ServiceRegistry $registry, ShipEnvironment $environment): array
+    {
+        $managed = [];
+        foreach (self::environmentVariables($config, $registry, $environment) as $key => $expression) {
+            if (preg_match('/^\$\{' . preg_quote($key, '/') . '(?::?[-+?][^{}]*)?\}$/D', $expression) === 1) {
+                continue;
+            }
+            $value = self::render($key, $expression);
+            if ($environment->isDevelopment() || (!str_starts_with($key, 'VITE_') && !self::containsCredentials($key, $value))) {
+                $managed[$key] = $value;
+            }
+        }
+
+        return $managed;
+    }
+
     /**
      * The settings a release refuses to run without: what the production compose file requires
      * (see RequiredEnv) and what the framework does (see DescribesRelease).
@@ -374,37 +372,6 @@ final class ProjectEnv
     }
 
     /**
-     * Appends $entries to $path (created when missing) under a "# $comment" line, keeping a blank
-     * line before it.
-     *
-     * @param array<string, string> $entries
-     */
-    public static function append(string $path, string $comment, array $entries): void
-    {
-        if ($entries === []) {
-            return;
-        }
-
-        $existing = is_file($path) ? (string) file_get_contents($path) : '';
-        $newline = str_contains($existing, "\r\n") ? "\r\n" : "\n";
-        $block = '# ' . $comment . $newline;
-        foreach ($entries as $key => $value) {
-            $assignment = $key . '=' . self::quote($value);
-            $marked = in_array($assignment, [self::GENERATED_CENTRIFUGO_PORT, self::GENERATED_CENTRIFUGO_URL], true);
-            $block .= $assignment . ($marked ? self::GENERATED_MARKER : '') . $newline;
-        }
-
-        $separator = match (true) {
-            $existing === '' => '',
-            str_ends_with($existing, $newline . $newline) => '',
-            str_ends_with($existing, $newline) => $newline,
-            default => $newline . $newline,
-        };
-
-        file_put_contents($path, $existing . $separator . $block);
-    }
-
-    /**
      * Every setting the selected services and named instances pass to the app, as ship writes
      * them into the compose file.
      *
@@ -427,7 +394,7 @@ final class ProjectEnv
                     $settings = self::renameHostnameReferences($settings, $name, $renamed);
                 }
             }
-            $variables += $settings;
+            $variables = array_replace($variables, $settings);
         }
 
         return $variables;
@@ -497,15 +464,5 @@ final class ProjectEnv
         }
 
         return (string) preg_replace('/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[-?][^}]*)?\}/', '${$1}', $expression);
-    }
-
-    /**
-     * Double-quoted when it holds a reference, a space or a "#", which a bare value would lose.
-     */
-    private static function quote(string $value): string
-    {
-        return preg_match('/[\s#"\'$\\\\]/', $value) === 1
-            ? '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"'
-            : $value;
     }
 }

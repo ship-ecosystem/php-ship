@@ -44,11 +44,11 @@ final class StackHealth
     /**
      * @param array<string, array<string, mixed>> $services the compose file's `services`
      * @param array<string, array<string, mixed>> $records from parseRecords()
-     * @return array{lines: list<string>, problems: list<string>}
+     * @return array{services: list<array{name: string, image: string, state: string, health: string}>, problems: list<string>}
      */
     public static function diagnose(array $services, array $records): array
     {
-        $lines = [];
+        $rows = [];
         $problems = [];
 
         foreach ($services as $name => $service) {
@@ -56,7 +56,7 @@ final class StackHealth
             $image = is_string($service['image'] ?? null) ? $service['image'] : 'built from ' . self::dockerfile($service);
             $state = is_string($record['State'] ?? null) ? $record['State'] : 'missing';
             $health = is_string($record['Health'] ?? null) ? $record['Health'] : '';
-            $lines[] = "{$name}: {$image}; {$state}" . ($health !== '' ? "; health {$health}" : '');
+            $rows[] = ['name' => $name, 'image' => $image, 'state' => $state, 'health' => $health];
 
             if ($record === null) {
                 $problems[] = "{$name} has no container";
@@ -68,7 +68,7 @@ final class StackHealth
             }
         }
 
-        return ['lines' => $lines, 'problems' => $problems];
+        return ['services' => $rows, 'problems' => $problems];
     }
 
     /**

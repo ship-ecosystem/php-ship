@@ -40,7 +40,7 @@ final class StubRevision
 
         return sprintf(
             'the files in ship/ were published by an older ship (revision %d; this one needs %d), so the '
-                . 'images built from them wouldn\'t match the compose file it generates. Run `ship init` '
+                . 'images built from them wouldn\'t match the compose file it generates. Run `composer exec ship -- init` '
                 . 'again: every prompt defaults to your current selection, so you can press Enter through '
                 . 'them. It overwrites the files in ship/, so commit or back up any you edited by hand first.',
             $published,

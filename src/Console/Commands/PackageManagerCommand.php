@@ -68,7 +68,7 @@ final class PackageManagerCommand extends Command
         }
 
         if ($tool === 'npm' && $version !== null) {
-            $output->writeln('<error>ship: npm comes with Node, so its version follows nodeVersion in ship.json. Run `ship package-manager npm`.</error>');
+            $output->writeln('<error>ship: npm comes with Node, so its version follows nodeVersion in ship.json. Run `php ship.php package-manager npm`.</error>');
 
             return Command::FAILURE;
         }
@@ -76,7 +76,7 @@ final class PackageManagerCommand extends Command
         $current = PackageManager::inspect($this->projectRoot);
 
         if (!$current->hasPackageJson) {
-            $output->writeln('<error>ship: there\'s no package.json in the project. Create one first, e.g. with `ship npm init`.</error>');
+            $output->writeln('<error>ship: there\'s no package.json in the project. Create one first, e.g. with `php ship.php npm init`.</error>');
 
             return Command::FAILURE;
         }

@@ -8,7 +8,7 @@ a runtime — is a class implementing `Ship\Contracts\ServiceDefinition`.
 
 1. **Create the class** in `src/Services/`, implementing all five methods:
    - `key()` — the string used in `ship.json` (e.g. `"redis"`)
-   - `label()` — shown in `ship init`'s interactive picker
+   - `label()` — shown in `php ship.php init`'s interactive picker
    - `group()` — which single-select group it belongs to (`database`,
      `cache`, `runtime`, `storage`, `search`, `mail`, `testing`,
      `frontend`, `broadcasting`, `broker` — or a new group name if it
@@ -72,9 +72,8 @@ a runtime — is a class implementing `Ship\Contracts\ServiceDefinition`.
 - **If generated compose output starts depending on a change to a published
   stub** (the Dockerfiles, nginx or php-fpm config), bump
   `Ship\Support\StubRevision::REQUIRED` and `stubs/docker/php/.stub-revision`
-  together. Projects whose published files predate it then get "run `ship
-  init`" from `ship build`/`ship release` instead of a release whose images
-  don't match its compose file.
+  together. For projects with older published files, build and release report
+  the init command needed to republish the stubs.
 
 - **If your service needs a config file** (like Garage's `garage.toml`),
   add it under `stubs/docker/<service>/` and publish it conditionally from
@@ -94,9 +93,8 @@ a runtime — is a class implementing `Ship\Contracts\ServiceDefinition`.
   with its container port, role and, if it has one, a health path and the
   name of the setting holding its public address (`urlSetting`, e.g.
   `VITE_REVERB_HOST`). The
-  service then joins `externalNetwork` alongside the site, and `ship
-  release` lists it in `release.json`'s `http`. `ReverbService` and
-  `CentrifugoService` are the examples.
+  service then joins `externalNetwork` alongside the site. `php ship.php release`
+  lists it under `http` in `release.json`. See `ReverbService` and `CentrifugoService`.
 
 - **If your service depends on `ship.json`** — a setting, or which other
   services are selected — implement `Ship\Contracts\ConfigAwareService`:
@@ -148,16 +146,16 @@ server, a message broker), don't use the trait — just accept and ignore
 validation both check whether the registered provider uses
 `SupportsNamedInstances`. An extension can qualify in any service group.
 
-## Adding `ship db` support to a database service
+## Adding `php ship.php db` support to a database service
 
 A database `ServiceDefinition` can also implement
-`Ship\Contracts\ProvidesDatabaseShell` to support `ship db` — a single
+`Ship\Contracts\ProvidesDatabaseShell` to support `php ship.php db` — a single
 method,
 `databaseShellCommand(?string $instanceName = null): array{service: string, command: list<string>}`,
 returning the compose service to exec into and the command to run
 there. Same `$instanceName` meaning as `composeFragment()` — use
 `composeServiceName($instanceName)` from `SupportsNamedInstances` to
-compute `service`, so `ship db` and `ship db <name>` both resolve to
+compute `service`, so `php ship.php db` and `php ship.php db <name>` both resolve to
 the right container. `PostgresService` and `MySqlService` are the two
 examples to copy from: both read the target container's *own*
 environment variables (e.g. `$POSTGRES_USER`/`$POSTGRES_DB`) rather
@@ -190,7 +188,7 @@ from for a new framework. Three methods:
   project; if you're writing a second adapter for the same ecosystem,
   make `detect()` specific enough not to also match projects the built-in
   one already claims.
-- `consoleCommands(): array<string, string>` — extra `ship <name>` proxy
+- `consoleCommands(): array<string, string>` — extra `php ship.php <name>` proxy
   commands this framework gets, e.g. Laravel's `['artisan' => 'php
   artisan']`. `Application` wires each entry into a `ProxyCommand`
   automatically; you don't register these by hand.
@@ -202,9 +200,8 @@ from for a new framework. Three methods:
   bin/console cache:clear`. Return `[]` if your framework has nothing
   equivalent to run.
 
-An adapter can also implement `Ship\Contracts\DescribesRelease` for `ship
-release`: the framework's name, the health path the project defines (read
-from the project, not assumed), the setting holding the site's public URL,
+An adapter can also implement `Ship\Contracts\DescribesRelease` for `php ship.php release`.
+It supplies the framework's name, the health path the project defines, the setting holding the site's public URL,
 and the settings it can't run without, which then block a release when
 `.env.production` lacks them. Laravel's adapter returns `laravel`, the
 `health:` path from `bootstrap/app.php`, `APP_URL` and `APP_KEY`.
@@ -212,7 +209,7 @@ and the settings it can't run without, which then block a release when
 A framework whose projects commonly run long-lived processes implements
 `Ship\Contracts\SuggestsProcesses`: `suggestedProcesses()` returns them by
 name, with a label, the command, and optionally a health check command and an
-`http` block, and `ship init` offers them as a checklist. Read them from the
+`http` block, and `php ship.php init` offers them as a checklist. Read them from the
 project rather than assuming: Laravel's adapter offers Horizon only when
 `laravel/horizon` is installed (with `horizon:status` as its check), Symfony's
 consumes the transports `config/packages/messenger.yaml` defines, and Tempest's
@@ -220,8 +217,8 @@ offers its scheduler only when the code has `#[Schedule]` tasks.
 `Ship\Support\ComposerPackages::has()` tells which packages are installed.
 
 A framework that needs a newer PHP than ship's default implements
-`Ship\Contracts\RequiresPhpVersion`: `ship init` then starts the PHP question
-at that version and refuses an older one, and `ship config:test` reports it.
+`Ship\Contracts\RequiresPhpVersion`: `php ship.php init` then starts the PHP question
+at that version and refuses an older one, and `php ship.php check` reports it.
 Tempest's adapter reads the PHP its installed `tempest/framework` requires from
 `composer.lock` (8.5 for Tempest 3).
 

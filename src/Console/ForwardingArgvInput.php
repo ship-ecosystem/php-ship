@@ -37,7 +37,7 @@ final class ForwardingArgvInput extends ArgvInput
         foreach ($tokens as $index => $token) {
             if (in_array($token, $forwardingCommands, true)) {
                 $position = $index;
-                if ($token === 'run' && in_array($tokens[$index + 1] ?? null, ['--help', '-h'], true)) {
+                if (in_array($token, ['run', 'ps'], true) && in_array($tokens[$index + 1] ?? null, ['--help', '-h'], true)) {
                     $position++;
                 }
                 break;

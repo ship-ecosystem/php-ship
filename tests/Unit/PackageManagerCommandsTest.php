@@ -72,11 +72,12 @@ final class PackageManagerCommandsTest extends TestCase
         touch($this->projectRoot . '/package-lock.json');
 
         $tester = new CommandTester(new ProxyCommand('yarn', 'app', 'yarn', $this->projectRoot, new ProcessRunner(), packageManager: 'yarn'));
-        $exitCode = $tester->execute([]);
+        $exitCode = $tester->execute([], ['decorated' => true]);
 
         self::assertSame(1, $exitCode);
+        self::assertStringStartsWith("\e[33mship: warning: ", $tester->getDisplay());
         self::assertStringContainsString('This project uses npm (package-lock.json)', $tester->getDisplay());
-        self::assertStringContainsString('ship package-manager yarn', $tester->getDisplay());
+        self::assertStringContainsString('php ship.php package-manager yarn', $tester->getDisplay());
     }
 
     public function test_package_manager_rejects_an_unsupported_tool_and_a_pinned_npm(): void
@@ -244,9 +245,9 @@ final class PackageManagerCommandsTest extends TestCase
 
         self::assertSame('npm', $pm->declared);
         self::assertNull($pm->buildTool());
-        self::assertStringContainsString('`ship package-manager npm`', (string) $pm->problem());
+        self::assertStringContainsString('`php ship.php package-manager npm`', (string) $pm->problem());
         // SymfonyStyle wraps the note, so compare without the line breaks.
-        self::assertStringContainsString('`ship package-manager npm`', (string) preg_replace('/\s*\n\s*!?\s*/', ' ', $tester->getDisplay()));
+        self::assertStringContainsString('`php ship.php package-manager npm`', (string) preg_replace('/\s*\n\s*!?\s*/', ' ', $tester->getDisplay()));
     }
 
     public function test_the_npm_lookup_takes_the_newest_release_of_the_node_version(): void

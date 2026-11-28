@@ -165,4 +165,30 @@ final class UpCommandTest extends TestCase
         self::assertSame($swooleResult, $frankenResult);
         self::assertSame($swooleOutput->fetch(), $frankenOutput->fetch());
     }
+
+    public function test_octane_setup_hint_uses_the_locked_package_and_selected_server(): void
+    {
+        $projectRoot = $this->makeProjectRootWithRecordedVersion('test');
+        try {
+            touch($projectRoot . '/artisan');
+            file_put_contents($projectRoot . '/composer.lock', '{"packages":[{"name":"laravel/octane"}]}');
+            $config = new ShipConfig(phpVersion: '8.5', services: ['runtime' => 'octane-roadrunner']);
+            $command = new UpCommand($projectRoot, new ProcessRunner());
+            $prerequisites = new \ReflectionMethod($command, 'warnAboutSetupPrerequisites');
+            $output = new BufferedOutput();
+
+            $prerequisites->invoke($command, $config, $output);
+            $hint = $output->fetch();
+            self::assertStringContainsString('php ship.php run composer install', $hint);
+            self::assertStringContainsString('php ship.php run php artisan octane:install --server=roadrunner', $hint);
+
+            mkdir($projectRoot . '/vendor/laravel/octane', recursive: true);
+            mkdir($projectRoot . '/config');
+            touch($projectRoot . '/config/octane.php');
+            $prerequisites->invoke($command, $config, $output);
+            self::assertSame('', $output->fetch());
+        } finally {
+            (new Filesystem())->remove($projectRoot);
+        }
+    }
 }

@@ -32,11 +32,9 @@ final class DevelopmentRunTest extends TestCase
             file_put_contents('docker.log', json_encode(['args' => $args, 'compose' => $compose], JSON_THROW_ON_ERROR) . "\n", FILE_APPEND);
             $marker = array_search('ship-run', $args, true);
             $command = $marker === false ? [] : array_slice($args, $marker + 1);
-            if ($command === ['php', 'artisan', 'reverb:install', '--no-interaction']) {
-                mkdir('config');
-                touch('config/reverb.php');
-                file_put_contents('.env', "REVERB_APP_ID=123456\nREVERB_APP_KEY=test-key\nREVERB_APP_SECRET=test-secret\n", FILE_APPEND);
-                file_put_contents('.env', 'VITE_REVERB_APP_KEY="${REVERB_APP_KEY}"' . "\n", FILE_APPEND);
+            if ($command === ['php', 'artisan', 'install:broadcasting']) {
+                echo "Which broadcaster?\n";
+                echo 'Selected ' . trim((string) fgets(STDIN)) . "\n";
             }
             exit(in_array('fail-test', $command, true) ? 47 : 0);
             PHP);
@@ -86,27 +84,15 @@ final class DevelopmentRunTest extends TestCase
         self::assertSame([], glob($this->projectRoot . '/ship/.run-*'));
     }
 
-    public function test_reverb_setup_uses_declared_yarn_even_without_a_lockfile(): void
+    public function test_run_preserves_stdin_for_setup_prompts(): void
     {
-        touch($this->projectRoot . '/artisan');
-        mkdir($this->projectRoot . '/vendor/laravel/reverb', recursive: true);
-        touch($this->projectRoot . '/vendor/autoload.php');
-        file_put_contents($this->projectRoot . '/composer.json', '{}');
-        file_put_contents($this->projectRoot . '/.env', "BROADCAST_CONNECTION=reverb\nREVERB_APP_KEY=\n");
-        file_put_contents($this->projectRoot . '/package.json', '{"packageManager":"yarn@4.18.1","scripts":{"build":"vite build"}}');
-
-        $process = $this->ship('reverb:setup');
+        $process = $this->ship('run', 'php', 'artisan', 'install:broadcasting');
 
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput() . $process->getOutput());
-        $calls = $this->calls();
-        self::assertContains('BROADCAST_CONNECTION=log', $calls[0]['args']);
-        self::assertSame([
-            ['php', 'artisan', 'install:broadcasting', '--reverb', '--without-node', '--no-interaction'],
-            ['php', 'artisan', 'reverb:install', '--no-interaction'],
-            ['yarn', 'add', '-D', 'laravel-echo', 'pusher-js'],
-            ['yarn', 'run', 'build'],
-        ], array_map(static fn (array $call): array => array_slice($call['args'], array_search('ship-run', $call['args'], true) + 1), $calls));
-        self::assertStringNotContainsString("REVERB_APP_KEY=\n", (string) file_get_contents($this->projectRoot . '/.env'));
+        self::assertStringContainsString("Which broadcaster?\nSelected Laravel Reverb\n", $process->getOutput());
+        [$call] = $this->calls();
+        self::assertContains('--interactive', $call['args']);
+        self::assertContains('-T', $call['args']);
     }
 
     private function ship(string ...$args): Process
@@ -114,6 +100,7 @@ final class DevelopmentRunTest extends TestCase
         $process = new Process([PHP_BINARY, dirname(__DIR__, 2) . '/bin/ship', ...$args], $this->projectRoot, [
             'PATH' => $this->projectRoot . '/bin' . PATH_SEPARATOR . getenv('PATH'),
         ]);
+        $process->setInput("Laravel Reverb\n");
         $process->run();
 
         return $process;

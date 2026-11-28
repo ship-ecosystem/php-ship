@@ -46,6 +46,9 @@ final class RabbitMqService implements ServiceDefinition
                     'RABBITMQ_DEFAULT_USER' => '${RABBITMQ_USER:-app}',
                     // A default in dev, required in production (see RequiredEnv).
                     'RABBITMQ_DEFAULT_PASS' => RequiredEnv::expr('RABBITMQ_PASSWORD', 'secret', $environment),
+                    // Keep management operations and queue totals without the deprecated collector.
+                    'RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS' => '-rabbitmq_management_agent disable_metrics_collector true'
+                        . ' -rabbitmq_management disable_stats true enable_queue_totals true',
                 ],
                 // Persisted in both environments, like every stateful service: durable queues and
                 // their messages must survive a restart or redeploy.

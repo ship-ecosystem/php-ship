@@ -29,7 +29,7 @@ final class DevelopmentRun
     {
         $directory = $this->projectRoot . '/ship';
         if (!is_file($this->projectRoot . '/ship.json') || !is_dir($directory)) {
-            $output->writeln('<error>ship: run `ship init` before starting a development command.</error>');
+            $output->writeln('<error>ship: run `composer exec ship -- init` before starting a development command.</error>');
 
             return 1;
         }
@@ -63,7 +63,7 @@ final class DevelopmentRun
 
             $name = 'ship-run-' . bin2hex(random_bytes(12));
             $arguments = [...ComposeCommand::baseArgs($this->projectRoot, composeFile: 'ship/' . basename($path)),
-                'run', '--rm', '--no-deps', '--build', '--name', $name, '--entrypoint', '/bin/sh'];
+                'run', '--interactive', '--rm', '--no-deps', '--build', '--name', $name, '--entrypoint', '/bin/sh'];
             if (!stream_isatty(STDIN) || !stream_isatty(STDOUT)) {
                 $arguments[] = '-T';
             }

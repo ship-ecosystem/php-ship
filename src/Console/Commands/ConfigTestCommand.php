@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ship\Console\Commands;
 
 use Ship\Config\ShipConfig;
+use Ship\Console\ShipStyle;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeFileBuilder;
@@ -22,6 +23,7 @@ use Ship\Services\SqlServerService;
 use Ship\Support\StubRevision;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -30,10 +32,14 @@ use Symfony\Component\Console\Output\OutputInterface;
  * the problems it finds in one pass. `ship up`/`build`/`release` run subsets of the same checks
  * but stop at the first failure.
  */
-#[AsCommand(name: 'config:test', description: 'Validate ship.json and the generated compose files without starting anything')]
+#[AsCommand(name: 'check', description: 'Validate ship.json and the generated compose files without starting anything', aliases: ['config:test'])]
 final class ConfigTestCommand extends Command
 {
-    private int $problems = 0;
+    /** @var list<string> */
+    private array $problems = [];
+
+    /** @var list<string> */
+    private array $warnings = [];
 
     /**
      * $registry is the one Application already populated. Optional so the command can be
@@ -52,15 +58,18 @@ final class ConfigTestCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $this->problems = 0;
+        $this->problems = [];
+        $this->warnings = [];
+        $io = new ShipStyle($input, $output);
+        $io->title('Ship configuration check');
 
         try {
             $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
         } catch (\Throwable $e) {
             // Nothing else can be checked without a valid config.
-            $output->writeln("<error>ship.json: {$e->getMessage()}</error>");
+            $this->problems[] = "ship.json: {$e->getMessage()}";
 
-            return Command::FAILURE;
+            return $this->showResults($io);
         }
 
         if ($this->registry !== null) {
@@ -73,66 +82,71 @@ final class ConfigTestCommand extends Command
         // ComposeFileBuilder::build() throws on the first problem it hits, so its two known
         // failure causes are checked here first to report all of them. Both are
         // environment-independent, so one pass covers the dev and production builds.
-        $problemsBeforeBuild = $this->problems;
-        $this->checkServiceKeysAreRegistered($registry, $config, $output);
-        $this->checkProcessNames($config, $output);
+        $this->checkServiceKeysAreRegistered($registry, $config);
+        $this->checkProcessNames($config);
 
         // Skipped when the checks above found something: both builds would only re-report it.
         // That also skips checkRequiredProductionEnv(), which needs the generated compose file.
         $prodCompose = null;
-        if ($this->problems === $problemsBeforeBuild) {
-            $this->buildCompose($registry, $config, ShipEnvironment::Development, 'development', $output);
-            $prodCompose = $this->buildCompose($registry, $config, ShipEnvironment::Production, 'production', $output);
+        if ($this->problems === []) {
+            $this->buildCompose($registry, $config, ShipEnvironment::Development, 'development');
+            $prodCompose = $this->buildCompose($registry, $config, ShipEnvironment::Production, 'production');
         }
 
         if ($prodCompose !== null) {
             // A warning, not a problem: a release may be tried on a server before it's licensed.
-            foreach (SqlServerService::licenseWarnings($config, EnvFile::parse($this->projectRoot . '/.env.production')) as $warning) {
-                $output->writeln("<comment>ship: {$warning}</comment>");
-            }
+            $this->warnings = SqlServerService::licenseWarnings($config, EnvFile::parse($this->projectRoot . '/.env.production'));
 
-            $this->checkRequiredProductionEnv($prodCompose, $output);
-            $this->checkEnvFiles($registry, $config, $output);
+            $this->checkRequiredProductionEnv($prodCompose);
+            $this->checkEnvFiles($registry, $config, $prodCompose);
         }
 
         // A warning, not a problem, as in `ship up`/`build`/`release`.
         $nginxWarning = NginxUpstreamMismatch::warning($this->projectRoot, $config);
         if ($nginxWarning !== null) {
-            $output->writeln($nginxWarning);
+            $this->warnings[] = strip_tags($nginxWarning);
         }
 
         $packageManagerProblem = PackageManager::inspect($this->projectRoot)->problem();
         if ($packageManagerProblem !== null) {
-            $this->problems++;
-            $output->writeln("<error>ship: {$packageManagerProblem}</error>");
+            $this->problems[] = $packageManagerProblem;
         }
 
         $phpProblem = Frameworks::phpVersionProblem($this->projectRoot, $config->phpVersion, $this->extensionFrameworkAdapters);
         if ($phpProblem !== null) {
-            $this->problems++;
-            $output->writeln("<error>ship: {$phpProblem} Set \"php\" in ship.json (or re-run `ship init`).</error>");
+            $this->problems[] = "{$phpProblem} Set \"php\" in ship.json (or re-run `php ship.php init`).";
         }
 
         $stubProblem = StubRevision::problem($this->projectRoot);
         if ($stubProblem !== null) {
-            $this->problems++;
-            $output->writeln("<error>ship: {$stubProblem}</error>");
+            $this->problems[] = $stubProblem;
         }
 
-        $this->checkMySqlUsername($config, $this->projectRoot . '/.env', 'development', $output);
-        $this->checkMySqlUsername($config, $this->projectRoot . '/.env.production', 'production', $output);
+        $this->checkMySqlUsername($config, $this->projectRoot . '/.env', 'development');
+        $this->checkMySqlUsername($config, $this->projectRoot . '/.env.production', 'production');
 
-        if ($this->problems === 0) {
-            $output->writeln('<info>ship: ship.json and the generated compose files look sound.</info>');
+        return $this->showResults($io);
+    }
+
+    private function showResults(ShipStyle $io): int
+    {
+        if ($this->problems !== []) {
+            $io->section('Problems');
+            $io->listing(array_map(OutputFormatter::escape(...), $this->problems));
+        }
+        if ($this->warnings !== []) {
+            $io->section('Warnings');
+            $io->listing(array_map(OutputFormatter::escape(...), $this->warnings));
+        }
+
+        $count = count($this->problems);
+        if ($count === 0) {
+            $io->passed('ship.json and the generated Compose files look sound.');
 
             return Command::SUCCESS;
         }
 
-        $output->writeln(sprintf(
-            '<error>ship: %d problem%s found.</error>',
-            $this->problems,
-            $this->problems === 1 ? '' : 's',
-        ));
+        $io->failed(sprintf('%d problem%s found.', $count, $count === 1 ? '' : 's'));
 
         return Command::FAILURE;
     }
@@ -142,7 +156,7 @@ final class ConfigTestCommand extends Command
      * ComposeFileBuilder throws a raw OutOfBoundsException. Checked against the registry directly
      * so every bad key is reported.
      */
-    private function checkServiceKeysAreRegistered(ServiceRegistry $registry, ShipConfig $config, OutputInterface $output): void
+    private function checkServiceKeysAreRegistered(ServiceRegistry $registry, ShipConfig $config): void
     {
         $keys = array_values($config->services);
 
@@ -152,13 +166,12 @@ final class ConfigTestCommand extends Command
 
         foreach (array_unique($keys) as $key) {
             if (!$registry->has($key)) {
-                $this->problems++;
-                $output->writeln(sprintf(
-                    '<error>ship.json: "%s" is not a registered service -- check ship.json\'s services/'
+                $this->problems[] = sprintf(
+                    'ship.json: "%s" is not a registered service -- check ship.json\'s services/'
                         . 'additionalServices for a typo, or that the extension providing it is actually '
-                        . 'listed in ship.json\'s extensions.</error>',
+                        . 'listed in ship.json\'s extensions.',
                     $key,
-                ));
+                );
             }
         }
     }
@@ -168,17 +181,16 @@ final class ConfigTestCommand extends Command
      * bad name is reported. A collision with a generated service depends on the rest of ship.json
      * and is left to the real build.
      */
-    private function checkProcessNames(ShipConfig $config, OutputInterface $output): void
+    private function checkProcessNames(ShipConfig $config): void
     {
         foreach ($config->processes as $name => $command) {
             if (preg_match('/^[a-z][a-z0-9_-]*$/', $name) !== 1) {
-                $this->problems++;
-                $output->writeln(sprintf(
-                    '<error>ship.json processes: "%s" is not a valid name -- it becomes a compose '
+                $this->problems[] = sprintf(
+                    'ship.json processes: "%s" is not a valid name -- it becomes a compose '
                         . 'service name, so lowercase letters, digits, "-" and "_" only, starting with a '
-                        . 'letter.</error>',
+                        . 'letter.',
                     $name,
-                ));
+                );
             }
         }
     }
@@ -192,7 +204,6 @@ final class ConfigTestCommand extends Command
         ShipConfig $config,
         ShipEnvironment $environment,
         string $label,
-        OutputInterface $output,
     ): ?string {
         try {
             return (new ComposeFileBuilder($registry))->build(
@@ -202,8 +213,7 @@ final class ConfigTestCommand extends Command
                 projectRoot: $this->projectRoot,
             );
         } catch (\Throwable $e) {
-            $this->problems++;
-            $output->writeln("<error>ship.json ({$label}): {$e->getMessage()}</error>");
+            $this->problems[] = "ship.json ({$label}): {$e->getMessage()}";
 
             return null;
         }
@@ -216,19 +226,19 @@ final class ConfigTestCommand extends Command
      * .env.production (the services' credentials are checkRequiredProductionEnv()'s problems).
      * `ship init` adds what's missing (see ProjectEnv).
      */
-    private function checkEnvFiles(ServiceRegistry $registry, ShipConfig $config, OutputInterface $output): void
+    private function checkEnvFiles(ServiceRegistry $registry, ShipConfig $config, string $prodCompose): void
     {
         $development = array_keys(ProjectEnv::development($config, $registry));
 
         foreach (['.env.example', '.env'] as $file) {
             $missing = ProjectEnv::missingFrom($this->projectRoot . '/' . $file, $development);
             if ($missing !== []) {
-                $output->writeln(sprintf(
-                    '<comment>ship: %s doesn\'t set %s, which your services use. `ship init` adds %s.</comment>',
+                $this->warnings[] = sprintf(
+                    '%s doesn\'t set %s, which your services use. `php ship.php init` adds %s.',
                     $file,
                     implode(', ', $missing),
                     count($missing) === 1 ? 'it' : 'them',
-                ));
+                );
             }
         }
 
@@ -236,21 +246,25 @@ final class ConfigTestCommand extends Command
         $productionFixed = ProjectEnv::fixed($config, $registry, ShipEnvironment::Production);
         foreach (['.env.example' => $fixed, '.env' => $fixed, '.env.production' => $productionFixed] as $file => $settings) {
             foreach (ProjectEnv::conflicts($this->projectRoot . '/' . $file, $settings) as $key => [$theirs, $ships]) {
-                $output->writeln("<comment>ship: {$file} sets {$key}={$theirs}, but ship's containers use {$key}={$ships}; the file's value only applies outside them.</comment>");
+                if (ProjectEnv::containsCredentials($key, $theirs) || ProjectEnv::containsCredentials($key, $ships)) {
+                    $this->warnings[] = "{$file} sets {$key} to a different value from the generated Compose model.";
+                } else {
+                    $this->warnings[] = "{$file} sets {$key}={$theirs}, but ship's containers use {$key}={$ships}.";
+                }
             }
         }
 
         $frameworkRequired = array_diff(
             ProjectEnv::productionRequired($config, $registry, $this->projectRoot, $this->extensionFrameworkAdapters),
-            RequiredEnv::requiredIn((new ComposeFileBuilder($registry))->build($config, ShipEnvironment::Production, projectRoot: $this->projectRoot)),
+            RequiredEnv::requiredIn($prodCompose),
         );
         $production = EnvFile::parse($this->projectRoot . '/.env.production');
         $unset = array_values(array_filter($frameworkRequired, static fn (string $key): bool => ($production[$key] ?? '') === ''));
         if ($unset !== []) {
-            $output->writeln(sprintf(
-                '<comment>ship: .env.production doesn\'t set %s, which `ship release` requires.</comment>',
+            $this->warnings[] = sprintf(
+                '.env.production doesn\'t set %s, which `php ship.php release` requires.',
                 implode(', ', $unset),
-            ));
+            );
         }
     }
 
@@ -258,7 +272,7 @@ final class ConfigTestCommand extends Command
      * A missing `${VAR:?message}` value is still valid YAML, so this checks .env.production for
      * every required variable the way `docker compose` would (see RequiredEnv::missingFrom()).
      */
-    private function checkRequiredProductionEnv(string $compose, OutputInterface $output): void
+    private function checkRequiredProductionEnv(string $compose): void
     {
         $missing = RequiredEnv::missingFrom($compose, EnvFile::parse($this->projectRoot . '/.env.production'));
 
@@ -266,17 +280,15 @@ final class ConfigTestCommand extends Command
             return;
         }
 
-        $this->problems++;
-        $output->writeln(sprintf(
-            '<error>ship.json (production): %s %s required but not set in .env.production -- '
-                . '`docker compose build`/`up` will refuse to run at all until %s.</error>',
+        $this->problems[] = sprintf(
+            'ship.json (production): %s %s required in .env.production. Set %s before building or starting the stack.',
             implode(', ', $missing),
             count($missing) === 1 ? 'is' : 'are',
-            count($missing) === 1 ? 'it is' : 'they are',
-        ));
+            count($missing) === 1 ? 'it' : 'them',
+        );
     }
 
-    private function checkMySqlUsername(ShipConfig $config, string $envPath, string $label, OutputInterface $output): void
+    private function checkMySqlUsername(ShipConfig $config, string $envPath, string $label): void
     {
         if (!is_file($envPath)) {
             return;
@@ -288,13 +300,10 @@ final class ConfigTestCommand extends Command
             return;
         }
 
-        $this->problems++;
-        $output->writeln(sprintf(
-            '<error>ship.json (%s): %s is set to "root" -- the official mysql and mariadb images\' own '
-                . 'entrypoints refuse to start at all with that value (reserved for the root '
-                . 'password variable, not the app user).</error>',
+        $this->problems[] = sprintf(
+            'ship.json (%s): %s is set to "root". Choose a separate application user for MySQL or MariaDB.',
             $label,
             implode(', ', $problems),
-        ));
+        );
     }
 }

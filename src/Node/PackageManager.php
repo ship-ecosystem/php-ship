@@ -113,7 +113,7 @@ final class PackageManager
         if ($this->declared !== null && !in_array($this->declared, self::TOOLS, true)) {
             return sprintf(
                 'package.json\'s packageManager is "%s", which ship doesn\'t support (npm, yarn or pnpm). '
-                    . 'Pick one with `ship package-manager <npm|yarn|pnpm>`.',
+                    . 'Pick one with `php ship.php package-manager <npm|yarn|pnpm>`.',
                 $this->declaredSpec,
             );
         }
@@ -127,7 +127,7 @@ final class PackageManager
 
             return sprintf(
                 'the project has lockfiles of several package managers (%s) and no packageManager in '
-                    . 'package.json to choose between them. Keep one with `ship package-manager <%s>`.',
+                    . 'package.json to choose between them. Keep one with `php ship.php package-manager <%s>`.',
                 $this->lockfileNames($this->lockfileTools),
                 implode('|', $this->lockfileTools),
             );
@@ -140,7 +140,7 @@ final class PackageManager
         if (!in_array($this->declared, $this->lockfileTools, true)) {
             return sprintf(
                 'package.json\'s packageManager is %s, but the lockfile is %s\'s (%s): switching to %s '
-                    . 'hasn\'t been finished. Finish it with `ship package-manager %s`.',
+                    . 'hasn\'t been finished. Finish it with `php ship.php package-manager %s`.',
                 $this->declared,
                 implode(' and ', $others),
                 $this->lockfileNames($others),
@@ -151,7 +151,7 @@ final class PackageManager
 
         return sprintf(
             'package.json\'s packageManager is %s, but %s is left over from %s. Remove it with '
-                . '`ship package-manager %s`.',
+                . '`php ship.php package-manager %s`.',
             $this->declared,
             $this->lockfileNames($others),
             implode(' and ', $others),
@@ -186,7 +186,7 @@ final class PackageManager
 
         return sprintf(
             'This project uses %s (%s): running %s in it would leave lockfiles of two package managers. '
-                . 'Use `ship %s …` instead, or switch the project to %s with `ship package-manager %s`.',
+                . 'Use `php ship.php %s …` instead, or switch the project to %s with `php ship.php package-manager %s`.',
             $uses,
             $evidence,
             $tool,

@@ -68,6 +68,16 @@ final class RabbitMqServiceTest extends TestCase
         self::assertSame('20s', $healthcheck['start_period']);
     }
 
+    public function test_it_disables_the_deprecated_collector_and_keeps_queue_totals(): void
+    {
+        $service = new RabbitMqService();
+        foreach (ShipEnvironment::cases() as $environment) {
+            $arguments = $service->composeFragment($environment)['rabbitmq']['environment']['RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS'];
+            self::assertStringContainsString('-rabbitmq_management_agent disable_metrics_collector true', $arguments);
+            self::assertStringContainsString('-rabbitmq_management disable_stats true enable_queue_totals true', $arguments);
+        }
+    }
+
     public function test_it_is_the_broker_group(): void
     {
         self::assertSame('broker', (new RabbitMqService())->group());

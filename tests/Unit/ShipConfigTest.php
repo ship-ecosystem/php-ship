@@ -27,7 +27,7 @@ final class ShipConfigTest extends TestCase
     public function test_from_file_throws_a_clear_error_when_ship_json_does_not_exist(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Run `ship init` first');
+        $this->expectExceptionMessage('Run `composer exec ship -- init` first');
 
         ShipConfig::fromFile($this->projectRoot . '/ship.json');
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ship\Console\Commands;
 
 use Ship\Config\ShipConfig;
+use Ship\Console\ShipStyle;
 use Ship\Docker\ComposeCommand;
 use Ship\Docker\ProjectName;
 use Ship\Docker\StackHealth;
@@ -12,8 +13,10 @@ use Ship\Runtime\ProcessRunner;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -35,33 +38,46 @@ final class DoctorCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
+        $io = new ShipStyle($input, $output);
+        $io->title('Ship doctor');
+        try {
+            $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
+        } catch (\JsonException | \RuntimeException $e) {
+            $io->failed($e->getMessage());
+
+            return Command::FAILURE;
+        }
         $recordedVersionFile = $this->projectRoot . '/ship/.ship-version';
         $recorded = is_file($recordedVersionFile) ? trim((string) file_get_contents($recordedVersionFile)) : '';
         $installed = ShipVersion::current() ?? 'unknown';
 
-        $output->writeln(sprintf(
-            'php-ship/ship %s; project %s; PHP %s; Node.js %s',
-            $installed,
-            ProjectName::resolve($config, $this->projectRoot),
-            $config->phpVersion,
-            $config->nodeVersion,
-        ));
-        $output->writeln('Published ship/: php-ship/ship ' . ($recorded !== '' ? $recorded : 'unknown'));
+        $io->table(['Project', 'PHP', 'Node.js', 'Ship', 'Published stubs'], [[
+            OutputFormatter::escape(ProjectName::resolve($config, $this->projectRoot)),
+            OutputFormatter::escape($config->phpVersion),
+            OutputFormatter::escape($config->nodeVersion),
+            OutputFormatter::escape($installed),
+            OutputFormatter::escape($recorded !== '' ? $recorded : 'unknown'),
+        ]]);
 
         if ($recorded !== '' && $installed !== 'unknown' && $recorded !== $installed) {
-            $output->writeln("<comment>ship: ship/ was published by {$recorded}, but {$installed} is installed. Run `ship init` again to pick up stub changes.</comment>");
+            $io->writeln('<comment>' . OutputFormatter::escape("Ship {$recorded} published ship/. Run `php ship.php init` to refresh it for version {$installed}.") . '</comment>');
         }
 
         $composePath = $this->projectRoot . '/ship/docker-compose.generated.yml';
 
         if (!is_file($composePath)) {
-            $output->writeln('<error>ship: the development stack has never been started here; run `ship up`.</error>');
+            $io->failed('To start the development stack, run `php ship.php up`.');
 
             return Command::FAILURE;
         }
 
-        $compose = Yaml::parseFile($composePath);
+        try {
+            $compose = Yaml::parseFile($composePath);
+        } catch (ParseException $e) {
+            $io->failed($e->getMessage());
+
+            return Command::FAILURE;
+        }
         /** @var array<string, array<string, mixed>> $services */
         $services = is_array($compose) && is_array($compose['services'] ?? null) ? $compose['services'] : [];
 
@@ -71,8 +87,8 @@ final class DoctorCommand extends Command
         );
 
         if ($result['exitCode'] !== 0) {
-            $output->writeln(sprintf(
-                '<error>ship: could not inspect Docker Compose: %s Check that Docker is running.</error>',
+            $io->failed(sprintf(
+                'Could not inspect Docker Compose. %s Check that Docker is running.',
                 $result['errorOutput'] !== '' ? $result['errorOutput'] : 'no output.',
             ));
 
@@ -81,21 +97,34 @@ final class DoctorCommand extends Command
 
         $report = StackHealth::diagnose($services, StackHealth::parseRecords($result['output']));
 
-        foreach ($report['lines'] as $line) {
-            $output->writeln($line);
-        }
+        $io->section('Development services');
+        $io->table(['Service', 'State', 'Health', 'Image or build source'], array_map(static fn (array $service): array => [
+            OutputFormatter::escape($service['name']),
+            self::formatStatus($service['state']),
+            self::formatStatus($service['health']),
+            OutputFormatter::escape($service['image']),
+        ], $report['services']));
 
         if ($report['problems'] !== []) {
-            foreach ($report['problems'] as $problem) {
-                $output->writeln("<error>ship: {$problem}</error>");
-            }
-            $output->writeln('<error>ship: run `ship logs SERVICE` to see why, then `ship up` to rebuild or restart the stack.</error>');
+            $io->section('Needs attention');
+            $io->listing(array_map(OutputFormatter::escape(...), $report['problems']));
+            $io->failed('Run `php ship.php logs SERVICE` for details, then `php ship.php up` to restart or rebuild.');
 
             return Command::FAILURE;
         }
 
-        $output->writeln('Every service is running.');
+        $io->passed('Every service is running.');
 
         return Command::SUCCESS;
+    }
+
+    private static function formatStatus(string $status): string
+    {
+        return match ($status) {
+            '' => '—',
+            'running', 'healthy' => "<fg=green>{$status}</>",
+            'missing', 'exited', 'dead', 'unhealthy' => "<fg=red>{$status}</>",
+            default => '<fg=yellow>' . OutputFormatter::escape($status) . '</>',
+        };
     }
 }

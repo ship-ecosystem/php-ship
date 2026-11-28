@@ -8,6 +8,7 @@ use Ship\Docker\DevelopmentRun;
 use Ship\Node\PackageManager;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -27,8 +28,13 @@ final class RunCommand extends Command
     {
         $this->addOption('env', 'e', InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Set NAME=value in the temporary container');
         $this->addArgument('args', InputArgument::IS_ARRAY, 'Command and arguments forwarded as-is');
-        $this->addUsage('php artisan key:generate');
-        $this->addUsage('--env BROADCAST_CONNECTION=log -- php artisan reverb:install --no-interaction');
+        $this->setHelp(<<<'HELP'
+            Run a setup command before the stack starts. In a terminal you can answer prompts normally.
+            The temporary container is removed when the command exits.
+
+              <info>php ship.php run composer install</info>
+              <info>php ship.php run php artisan install:broadcasting --reverb</info>
+            HELP);
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -60,8 +66,8 @@ final class RunCommand extends Command
             }
         }
         if ($command === [] || str_starts_with($command[0], '-')) {
-            $output->writeln('<error>Usage: ship run [--env NAME=value] [--] <command>...</error>');
-            $output->writeln('Run `ship help run` for examples.');
+            $output->writeln('<error>Usage: php ship.php run [--env NAME=value] [--] <command>...</error>');
+            $output->writeln('Run `php ship.php help run` for examples.');
 
             return Command::INVALID;
         }
@@ -69,7 +75,7 @@ final class RunCommand extends Command
         if (in_array($command[0], PackageManager::TOOLS, true)) {
             $problem = PackageManager::inspect($this->projectRoot)->refusal($command[0]);
             if ($problem !== null) {
-                $output->writeln("<error>ship: {$problem}</error>");
+                $output->writeln('<comment>ship: warning: ' . OutputFormatter::escape($problem) . '</comment>');
 
                 return Command::FAILURE;
             }

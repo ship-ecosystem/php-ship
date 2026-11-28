@@ -18,7 +18,7 @@ final class OctaneSwooleServiceTest extends TestCase
             ['sh', '-c', 'php artisan octane:start --server=swoole --host=0.0.0.0 --port=8000'],
             $fragment['app']['command'],
         );
-        self::assertSame(['${APP_PORT:-8000}:8000'], $fragment['app']['ports']);
+        self::assertSame(['${APP_PORT:-80}:8000'], $fragment['app']['ports']);
     }
 
     /**

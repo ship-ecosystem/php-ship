@@ -21,10 +21,10 @@ final class ProcessRunner
      * @param list<string> $command
      * @param ?array<string, string> $env
      */
-    public function runInteractive(array $command, ?string $cwd = null, ?array $env = null): int
+    public function runInteractive(array $command, ?string $cwd = null, ?array $env = null, bool $allowTty = true): int
     {
         $process = new Process($command, $cwd, $env, timeout: null);
-        $tty = Process::isTtySupported();
+        $tty = $allowTty && stream_isatty(STDIN) && Process::isTtySupported();
         $process->setTty($tty);
 
         // Without TTY mode (unsupported on Windows) the child's stdin would be disconnected, and

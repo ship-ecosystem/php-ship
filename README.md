@@ -21,7 +21,7 @@ exercises development stacks and portable releases with Docker.
 - [Quick start](#quick-start)
 - [Commands](#commands)
 - [Services](#services)
-  - [Databases](#databases-database) · [Cache](#cache-cache) · [Search](#search-search) · [Object storage](#object-storage-storage) · [Mail](#mail-mail) · [Message broker](#message-broker-broker) · [WebSockets](#websockets-broadcasting) · [Application runtime](#application-runtime-runtime) · [Browser testing](#browser-testing-testing) · [Frontend](#frontend-frontend)
+  - [Databases](#databases-database) · [Cache](#cache-cache) · [Search](#search-search) · [Object storage](#object-storage-storage) · [Mail](#mail-mail) · [Message broker](#message-broker-broker) · [Broadcasting](#broadcasting) · [Application runtime](#application-runtime-runtime) · [Browser testing](#browser-testing-testing) · [Frontend](#frontend-frontend)
 - [Configuration (`ship.json`)](#configuration-shipjson)
   - [Adding a service later](#adding-a-service-later)
   - [Multiple instances of a service](#multiple-instances-of-a-service)
@@ -29,7 +29,7 @@ exercises development stacks and portable releases with Docker.
 - [Production releases](#production-releases)
   - [PHP security floor](#php-security-floor)
   - [`.env.production`](#envproduction)
-  - [What `ship release --tag` produces](#what-ship-release---tag-produces)
+  - [Release artifact contents](#release-artifact-contents)
   - [CI/CD](#cicd)
 - [HTTPS / TLS](#https--tls)
 - [Backing up data volumes](#backing-up-data-volumes)
@@ -55,14 +55,14 @@ repository.
 **It runs anywhere PHP runs, for any framework.**
 
 - Sail is a bash script, so on Windows it's supported only through WSL2.
-  ship's CLI is PHP (Symfony Console + Process): `ship up` and every other
+  ship's CLI is PHP (Symfony Console + Process): `php ship.php up` and every other
   command run natively on Windows, macOS and Linux, and your project stays
   wherever you keep it. Docker Desktop still uses WSL2 under the hood to run
   Linux containers; only that part is unavoidable.
 - Sail is Laravel's (`php artisan sail:install`). ship knows nothing about
   any framework in its core: Laravel, Symfony and Tempest are
-  [`FrameworkAdapter`](src/Contracts/FrameworkAdapter.php)s (`ship artisan`,
-  `ship console`, `ship tempest`), and any other framework can plug in the
+  [`FrameworkAdapter`](src/Contracts/FrameworkAdapter.php)s (`php ship.php artisan`,
+  `php ship.php console`, `php ship.php tempest`), and any other framework can plug in the
   same way.
 
 **Development runs almost the same stack production runs.**
@@ -80,7 +80,7 @@ repository.
   Everything else is the same stack.
 
 **It takes you to production.** Sail is a development environment;
-deploying is left to you. `ship release --tag` builds production images (no
+deploying is left to you. `php ship.php release --tag` builds production images (no
 bind mount, assets built) and writes one portable folder: the images, a
 final compose file with every third-party image pinned by digest, a deploy
 script and the exact deploy steps. A server needs nothing but Docker. The
@@ -95,7 +95,7 @@ tag silently, and refuse to build without the credentials production needs.
 - Sail publishes MySQL, Postgres and Redis on every network interface, so
   anyone on your network can reach them with whatever password `.env`
   holds. ship
-  publishes no database port at all (`ship db` opens the client shell
+  publishes no database port at all (`php ship.php db` opens the client shell
   inside the container), and every development port it does publish binds
   `127.0.0.1` only. In production nothing is published unless you ask.
 - Sail's MySQL root password is the app's `DB_PASSWORD`, and its MongoDB has
@@ -109,7 +109,7 @@ tag silently, and refuse to build without the credentials production needs.
 - Production credentials are required, not defaulted: a release can't
   start with a password everyone's development setup shares.
 
-**More services, and more than one of each.** `ship init` picks one option
+**More services, and more than one of each.** `php ship.php init` picks one option
 per group, and `additionalServices` adds named second instances (a second
 database, a second Redis) with their own env var prefix:
 
@@ -129,9 +129,9 @@ Selecting a service also wires its PHP extensions into the image (MongoDB's
 Microsoft's ODBC driver), and every
 image tag is pinned and kept current by Renovate.
 
-**It tells you what's wrong.** `ship up` waits for every healthcheck and
-checks that every port really bound. `ship doctor` shows each container's
-state and health with a recovery hint, and `ship config:test` checks
+**It tells you what's wrong.** `php ship.php up` waits for every healthcheck and
+checks that every port really bound. `php ship.php doctor` shows each container's
+state and health with a recovery hint, and `php ship.php check` checks
 `ship.json`, both compose files and the production settings without
 starting anything.
 
@@ -164,15 +164,20 @@ through Expose), a devcontainer setup, and a Mailtrap Local service.
 
 ```bash
 composer require --dev php-ship/ship
-vendor/bin/ship init      # pick your services interactively
-vendor/bin/ship up        # build and start
-vendor/bin/ship artisan migrate   # if artisan is detected at the project root
-vendor/bin/ship composer require some/package
-vendor/bin/ship shell     # drop into the app container
-vendor/bin/ship down
+composer exec ship -- init       # pick your services interactively
+php ship.php up                 # build and start
+php ship.php artisan migrate    # in a Laravel project
+php ship.php composer require some/package
+php ship.php shell
+php ship.php down
 ```
 
-`ship init` asks, in order:
+The first init creates `ship.php` at the project root. Run `php ship.php <command>`
+from there, or pass the path to `ship.php` when working from another directory.
+If the project already has its own `ship.php`, Ship keeps it and you can use
+`composer exec ship -- <command>`.
+
+`php ship.php init` asks, in order:
 
 - the project's **name**, which names its containers, images and data
   volumes (a release needs it; keep it once deployed);
@@ -201,14 +206,15 @@ vendor/bin/ship down
 
 and ends with a summary. Each env file gets a table with its current values.
 The **Description** column names the framework or selected service that uses
-each key and highlights those names in color. **Status** appears when the table has new
-keys, marked **Added**. Credential values appear as `******`. An asterisk
-after a key means the generated Compose value takes precedence inside the
-containers.
+each key and highlights those names in color. **Status** shows which settings
+Ship **Added**, **Updated**, or **Removed**. Updated values are yellow and removed
+values are red. Credential values appear as `******`.
 
 - `.env` gets missing development settings for the detected framework and
-  selected services, plus the application's published ports. If `.env` is
-  missing and `.env.example` exists, Ship starts with a copy.
+  selected services, plus the application's published ports. Ship reconciles
+  values controlled by the selected services, such as `DB_HOST`, and aligns
+  loopback app URLs with the published app port. If `.env` is missing and
+  `.env.example` exists, Ship starts with a copy.
 - `.env.example` includes the keys from `.env`, with known defaults such as
   service hostnames. Other new keys are added as empty placeholders.
 - `.env.production` includes populated keys from `.env` and any additional keys
@@ -216,12 +222,12 @@ containers.
   Dusk's Selenium URL. Ship can fill in known production values such as internal
   service hostnames. Set the remaining placeholders for your deployment.
 
-Ship groups `.env.example` and `.env.production` by purpose, with a blank line
-between sections. Application settings come first, then runtime, database,
-cache, and other services. Keys are alphabetical within a section where
-variable references allow it. A commented-out key counts as
-missing. If you deselect Centrifugo, Ship removes its old generated browser
-URL and any unused generated port. `ship config:test` reports missing service
+Ship preserves existing settings for external services that you leave unselected,
+configurable credentials, custom app domains, and production public URLs. It
+removes comments and groups all three files by purpose, with a blank line between sections.
+Application settings come first, then runtime, database, cache, and other services.
+Keys are alphabetical within a section where variable references allow it. A
+commented-out key counts as missing. `php ship.php check` reports missing service
 settings and Compose overrides as warnings. Re-run init any time. Every question
 starts at the project's current setting, so pressing Enter keeps it. The
 instances and processes ship.json already has are listed, ticked: untick one
@@ -235,71 +241,71 @@ the summary below it; nothing is written until the last answer. With `-n` it tak
 every default, and without a terminal (piped, CI, native Windows) it asks plain
 numbered questions instead.
 
-It writes `ship.json` and publishes a `ship/` directory (Dockerfile,
-nginx/php config) into your project root — both are meant to be committed.
-Production is a separate pair of commands, not a flag on `ship up` — see
-[Production releases](#production-releases) below for `ship build`/`ship
-release`.
+It writes `ship.json`, `ship.php`, and the `ship/` directory with Dockerfiles and
+nginx and PHP configuration. Commit these files with your project.
+Production is a separate pair of commands, not a flag on `php ship.php up` — see
+[Production releases](#production-releases) below for `php ship.php build`/`php ship.php release`.
 
 ## Commands
 
-Run `ship --help` to see the commands available in your project, or
-`ship help <command>` to see a command's options.
+Run `php ship.php --help` to see the commands available in your project, or
+`php ship.php help <command>` to see a command's options. Existing scripts can
+still use `config:test` as an alias for `check`.
 
 | Command | What it does |
 |---|---|
-| `ship init` | Interactive picker for services (database, cache, runtime, ...); writes `ship.json` and publishes the `ship/` directory. Re-run it after upgrading `ship` to pick up stub changes — see [Adding a service later](#adding-a-service-later). |
-| `ship up` | Regenerates `ship/docker-compose.generated.yml` from `ship.json` and runs `docker compose up --build -d`. Development only — see `ship build`/`ship release` below for production. |
-| `ship run [--env NAME=value] <cmd...>` | Runs a command in a temporary container built from the app's development image. Works after `ship init`, before `ship up`, and removes the container when it exits. |
-| `ship reverb:setup [--without-node]` | Sets up Reverb for Laravel in temporary containers. Uses the project's npm, Yarn or pnpm for Echo unless `--without-node` is given. |
-| `ship build` | Builds every project-owned production image, tagged locally. Needs a real `.env.production` the moment any selected service has a required credential — see that section below. See [Production releases](#production-releases). |
-| `ship release --tag <tag> [--force] [--no-env]` | Builds the same images (re-tagged) and assembles the portable release under `dist/ship/<tag>/`, described by `release.json` ([the ship-release contract](https://github.com/ship-ecosystem/spec/blob/main/docs/release-contract.md)). `--force` replaces an existing release of that tag; `--no-env` leaves `.env.production` out. Needs `name` in `ship.json`. See [Production releases](#production-releases). |
-| `ship down [--volumes]` | `docker compose down`. `--volumes` also deletes named volumes (database/storage data — use with care). |
-| `ship exec <service> <cmd...>` | Runs an arbitrary command inside a running service container. The generic escape hatch every shortcut below wraps. |
+| `php ship.php init` | Interactive picker for services (database, cache, runtime, ...); writes `ship.json` and publishes the `ship/` directory. Re-run it after upgrading `ship` to pick up stub changes — see [Adding a service later](#adding-a-service-later). |
+| `php ship.php up` | Regenerates `ship/docker-compose.generated.yml` from `ship.json` and runs `docker compose up --build -d`. Development only — see `php ship.php build`/`php ship.php release` below for production. |
+| `php ship.php run [--env NAME=value] <cmd...>` | Runs a command in a temporary container built from the app's development image. Works after `php ship.php init`, before `php ship.php up`, and removes the container when it exits. |
+| `php ship.php build` | Builds every project-owned production image, tagged locally. Needs a real `.env.production` the moment any selected service has a required credential — see that section below. See [Production releases](#production-releases). |
+| `php ship.php release --tag <tag> [--force] [--no-env]` | Builds the same images (re-tagged) and assembles the portable release under `dist/ship/<tag>/`, described by `release.json` ([the ship-release contract](https://github.com/ship-ecosystem/spec/blob/main/docs/release-contract.md)). `--force` replaces an existing release of that tag; `--no-env` leaves `.env.production` out. Needs `name` in `ship.json`. See [Production releases](#production-releases). |
+| `php ship.php down [--volumes]` | `docker compose down`. `--volumes` also deletes named volumes (database/storage data — use with care). |
+| `php ship.php ps [service...] [options]` | Shows running and stopped development containers, their status, and published ports. Pass service names to narrow the list. Supports Docker Compose options such as `--status running` and `--format json`. |
+| `php ship.php exec <service> <cmd...>` | Runs an arbitrary command inside a running service container. The generic escape hatch every shortcut below wraps. |
 
-| `ship shell [service]` | Opens an interactive shell (`sh`) in a service; defaults to `app`. |
-| `ship logs [service] [-f]` | Tails logs for one service, or all services if none given. `-f`/`--follow` streams live. |
-| `ship db [instance]` | Opens a database's interactive client shell (`psql`/`mysql`/`mariadb`/`mongosh`/`sqlcmd`), reading credentials from that container's own environment. Omit `instance` for the default database; name one of `additionalServices`' database entries to open that instance instead. Fails clearly if no database is selected, or the named instance doesn't exist. |
-| `ship config:test` | `ship.json`'s equivalent of `nginx -t`: validates `ship.json`, builds both the development and production compose files, and checks for a required production credential missing from `.env.production` or a stale nginx upstream, and warns about service settings missing from `.env` or `.env.example`, values there that ship's containers override, and framework settings a release needs (`APP_KEY`) — all without starting or building anything. Reports every problem it finds in one pass, not just the first. |
-| `ship doctor` | Shows the installed and published versions and the state and health of every container in the development stack, with a recovery hint for anything that crashed or is unhealthy. Reads the compose file `ship up` generated; changes nothing. |
-| `ship composer <args...>` | Proxies to `composer` inside the `app` container. |
-| `ship npm <args...>` | Proxies to `npm` inside the `app` container (e.g. `ship npm run dev`, `ship npm install`). |
-| `ship yarn <args...>` / `ship pnpm <args...>` | Proxies to Yarn or pnpm inside the `app` container, at the version `package.json`'s `packageManager` names. `ship npm`, `ship yarn` and `ship pnpm` each refuse to run in a project that uses another package manager (see [JavaScript package managers](#javascript-package-managers)). |
-| `ship package-manager <npm\|yarn\|pnpm>[@version]` | Switches the project's package manager and reinstalls its dependencies. It asks before removing the old lockfiles and `node_modules`. Works before or after `ship up`. |
-| `ship artisan <args...>` | Proxies to `php artisan` inside `app` — only registered when Laravel's `artisan` is detected at the project root. |
-| `ship console <args...>` | Proxies to `php bin/console` inside `app` — only registered when Symfony's `bin/console` is detected at the project root. |
-| `ship tempest <args...>` | Proxies to `php tempest` inside `app` — only registered for a Tempest project (a `tempest` console file and `tempest/framework` in `composer.json`). |
+| `php ship.php shell [service]` | Opens an interactive shell (`sh`) in a service; defaults to `app`. |
+| `php ship.php logs [service] [-f]` | Tails logs for one service, or all services if none given. `-f`/`--follow` streams live. |
+| `php ship.php db [instance]` | Opens a database's interactive client shell (`psql`/`mysql`/`mariadb`/`mongosh`/`sqlcmd`), reading credentials from that container's own environment. Omit `instance` for the default database; name one of `additionalServices`' database entries to open that instance instead. Fails clearly if no database is selected, or the named instance doesn't exist. |
+| `php ship.php check` | Validates `ship.json`, the development and production Compose models, env settings, and published stubs. Groups problems and warnings in a single report. |
+| `php ship.php doctor` | Shows project and runtime versions and a table of development service states, health, and images. Lists services that need attention with recovery commands. |
+| `php ship.php composer <args...>` | Proxies to `composer` inside the `app` container. |
+| `php ship.php npm <args...>` | Proxies to `npm` inside the `app` container (e.g. `php ship.php npm run dev`, `php ship.php npm install`). |
+| `php ship.php yarn <args...>` / `php ship.php pnpm <args...>` | Proxies to Yarn or pnpm inside the `app` container, at the version `package.json`'s `packageManager` names. `php ship.php npm`, `php ship.php yarn` and `php ship.php pnpm` each refuse to run in a project that uses another package manager (see [JavaScript package managers](#javascript-package-managers)). |
+| `php ship.php package-manager <npm\|yarn\|pnpm>[@version]` | Switches the project's package manager and reinstalls its dependencies. It asks before removing the old lockfiles and `node_modules`. Works before or after `php ship.php up`. |
+| `php ship.php artisan <args...>` | Proxies to `php artisan` inside `app` — only registered when Laravel's `artisan` is detected at the project root. |
+| `php ship.php console <args...>` | Proxies to `php bin/console` inside `app` — only registered when Symfony's `bin/console` is detected at the project root. |
+| `php ship.php tempest <args...>` | Proxies to `php tempest` inside `app` — only registered for a Tempest project (a `tempest` console file and `tempest/framework` in `composer.json`). |
 
-`ship exec` and every proxied command forward their arguments exactly as
-typed, flags included (`-m` in `ship artisan make:model Post -m`), so `ship`
+`php ship.php exec` and every proxied command forward their arguments exactly as
+typed, flags included (`-m` in `php ship.php artisan make:model Post -m`), so `ship`
 doesn't need to know about every artisan or console subcommand. That
-includes flags ship has too: `ship pnpm --version` prints pnpm's version and
-`ship artisan migrate --help` shows artisan's help. ship's own options go
-before the command name (`ship -q npm install`).
+includes flags ship has too: `php ship.php pnpm --version` prints pnpm's version and
+`php ship.php artisan migrate --help` shows artisan's help. ship's own options go
+before the command name (`php ship.php -q npm install`).
 
 ### Running setup commands before startup
 
-`ship run` uses the same PHP, extensions, Composer and Node tooling as the
-development app. The temporary container mounts the project and passes through
+Use `php ship.php run` with your framework's own setup commands. It uses the
+same PHP, extensions, Composer and Node tooling as the development app. The
+temporary container mounts the project and passes through
 your terminal and the command's exit status. It starts no other services and
 publishes no ports. Project files and named caches persist after Docker removes
 the container. A Composer `path` repository configured with an absolute Unix
 path is mounted read-only at that path when it points to a local package.
 
 ```bash
-ship run composer install
-ship run php artisan key:generate  # when the local APP_KEY is missing
-ship run yarn install             # for a Yarn project
-ship reverb:setup                 # when you selected Laravel Reverb
-ship up
+php ship.php run composer install
+php ship.php run php artisan key:generate  # when the local APP_KEY is missing
+php ship.php run yarn install             # for a Yarn project
+php ship.php up
 ```
 
 For a command that needs a temporary environment override, pass it before the
-command, for example `ship run --env BROADCAST_CONNECTION=log -- php artisan list`.
+command, for example `php ship.php run --env BROADCAST_CONNECTION=log -- php artisan list`.
 
 ## Services
 
-`ship init` asks for at most one service per group, and `additionalServices` adds
+`php ship.php init` asks for at most one service per group, and `additionalServices` adds
 named second instances where that makes sense (see
 [Multiple instances of a service](#multiple-instances-of-a-service)). The
 tables below show, per group, what each built-in service wires up and what
@@ -328,8 +334,8 @@ Development runs SQL Server's Developer edition, which Microsoft licenses for
 development and testing at no cost. A release runs the edition `MSSQL_PID` in
 `.env.production` names — `Standard`, `Enterprise`, or your product key — and
 the Developer edition when it's unset. That lets you put a release on a
-server and try it before you buy a license; `ship build`, `ship release` and
-`ship config:test` warn while it would run as the Developer edition. A named
+server and try it before you buy a license; `php ship.php build`, `php ship.php release` and
+`php ship.php check` warn while it would run as the Developer edition. A named
 instance reads its own, `<NAME>_MSSQL_PID`. Licensing is yours: the container
 accepts Microsoft's license terms (`ACCEPT_EULA=Y`) as the image requires.
 
@@ -363,14 +369,14 @@ set of machines:
 | `siloImage` | Image | What's in it |
 |---|---|---|
 | `standard` (default) | `pgsty/silo:<release>` | The server on a RHEL 9 base, with a shell and the usual tools. |
-| `distroless` | `pgsty/silo:<release>-distroless` | The server binary only. No shell, so `ship shell silo` can't open one. |
+| `distroless` | `pgsty/silo:<release>-distroless` | The server binary only. No shell, so `php ship.php shell silo` can't open one. |
 
 RHEL 9 requires a CPU with the x86-64-v2 instruction set. On an older CPU —
 or a virtual machine configured with a generic CPU model, which hides those
 instructions from the guest — the standard image's container fails to
 start. The distroless image of the same release has no such requirement.
 
-`ship init` explains this and asks which image to use whenever Silo is
+`php ship.php init` explains this and asks which image to use whenever Silo is
 selected, then records the answer in `ship.json`:
 
 ```json
@@ -387,7 +393,7 @@ teammate's, or the production server. To check a Linux machine:
 
 `x86-64-v2 (supported, searched)` means the standard image will run there.
 
-You can change your mind later: edit `siloImage` and run `ship up` again (or
+You can change your mind later: edit `siloImage` and run `php ship.php up` again (or
 cut a new release). Both images are the same Silo release and mount the same
 data volume, so buckets and objects carry over. The setting applies to every
 Silo instance, including ones added through `additionalServices`.
@@ -404,12 +410,45 @@ Silo instance, including ones added through `additionalServices`.
 |---|---|---|
 | RabbitMQ | Its own `rabbitmq` container with the management UI on `127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}` (development only), `RABBITMQ_HOST`/`PORT`/`USER`/`PASSWORD`/`VHOST`, `sockets` PHP extension (always in the image) | `composer require vladimir-yuldashev/laravel-queue-rabbitmq`, then set `QUEUE_CONNECTION=rabbitmq` yourself |
 
-### WebSockets (`broadcasting`)
+RabbitMQ's management UI keeps queue totals and administrative actions. Ship
+disables the deprecated collector and its detailed charts.
+
+### Broadcasting
 
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
-| Reverb | Its own `reverb` container + published port, `BROADCAST_CONNECTION=reverb`, server-side `REVERB_HOST=reverb`/`REVERB_PORT`/`REVERB_SCHEME`, browser-side `VITE_REVERB_HOST=localhost`/`VITE_REVERB_PORT`/`VITE_REVERB_SCHEME` | Run `ship reverb:setup` before `ship up`. It installs the Composer package if needed, uses Laravel's installers to configure broadcasting and generate missing credentials, and sets up Echo with the project's package manager. Use `--without-node` for backend-only setup. |
+| Reverb (`reverb`) | A WebSocket server in its own container with a published port and internal and browser `REVERB_*` and `VITE_REVERB_*` settings | Run [Laravel's installer through Ship](#setting-up-laravel-reverb) before `php ship.php up`. The application's env file controls the broadcast driver. |
 | Centrifugo (`centrifugo`) | Its own `centrifugo` container (the framework-agnostic alternative to Reverb, no app code), published on `127.0.0.1:${CENTRIFUGO_PORT:-8001}` in development with its admin UI (password `${CENTRIFUGO_ADMIN_PASSWORD:-ship}`), server-side `CENTRIFUGO_URL`/`CENTRIFUGO_API_KEY`/`CENTRIFUGO_TOKEN_SECRET`, browser-side `VITE_CENTRIFUGO_URL` | A client: `composer require centrifugal/phpcent` to publish from PHP (its API is `CENTRIFUGO_URL` + `/api`), and `centrifuge` (npm) in the browser, with connection tokens signed using `CENTRIFUGO_TOKEN_SECRET`. On Laravel, a broadcasting driver package if you want `broadcast()`; `BROADCAST_CONNECTION` is left alone. Runs in memory; see [Centrifugo with Redis](#centrifugo-with-redis) for running more than one Centrifugo server. In production `.env.production` must set `CENTRIFUGO_API_KEY`, `CENTRIFUGO_TOKEN_SECRET` and `CENTRIFUGO_ALLOWED_ORIGINS` (space-separated, e.g. `https://example.com`): with no allowed origins Centrifugo refuses every browser |
+
+| Mercure (`mercure`) | A standalone Server-Sent Events hub on `127.0.0.1:8002` in development, `MERCURE_URL` inside Docker, `MERCURE_PUBLIC_URL` for browsers, and a shared signing secret | Use a Mercure client in your app. See [Connecting to Mercure](#connecting-to-mercure) for framework setup and production settings. |
+
+#### Setting up Laravel Reverb
+
+Run Laravel's broadcasting installer from a terminal. Ship passes in the project's `.env`, and Laravel updates the file when it enables Reverb.
+
+```bash
+php ship.php run php artisan install:broadcasting --reverb
+```
+
+If a previous setup enabled Reverb before generating its credentials, set `BROADCAST_CONNECTION=log` in `.env` before retrying. Older apps may use `BROADCAST_DRIVER` for the same setting.
+
+If `laravel/reverb` was already installed and credentials are still missing after enabling broadcasting, set the driver back to `log` in `.env` and remove any blank assignments for `REVERB_APP_ID`, `REVERB_APP_KEY`, and `REVERB_APP_SECRET`. Then run Reverb's installer to generate credentials and enable the driver.
+
+```bash
+php ship.php run php artisan reverb:install
+```
+
+For backend-only setup, add `--without-node` to `install:broadcasting`. You can also use this option if Laravel picks the wrong package manager or its dependency installation fails. Install Echo through your project's package manager, for example `php ship.php run yarn add -D laravel-echo pusher-js`, then `php ship.php run yarn run build`. Include the Echo helper for Vue or React if your app uses one. [Laravel broadcasting documentation](https://laravel.com/docs/13.x/broadcasting)
+
+For an app set up with an earlier version of Ship, check that `.env` selects the `reverb` broadcast driver. In production, set the driver and credentials in `.env.production`.
+
+#### Connecting to Mercure
+
+The hub accepts publishes at `MERCURE_URL` and browser subscriptions at `MERCURE_PUBLIC_URL`. To change the local port, set `MERCURE_PORT` and update the port in `MERCURE_PUBLIC_URL`. Use `localhost` consistently for the app and hub if you use authorization cookies. Set `MERCURE_ALLOWED_ORIGINS` to your exact app origin when sending credentials from a different origin.
+
+On Symfony, install the Mercure bundle with `php ship.php run composer require symfony/mercure-bundle` and use the `MERCURE_*` values generated by Ship. With a Laravel version that offers Mercure, run `php ship.php run php artisan install:broadcasting`, choose **Mercure** and **A standalone Mercure hub**, and enter the URLs and secret from your `.env`. Use the signing issuer configured in `MERCURE_JWT_ISSUER` for Mercure 1.x tokens. [Symfony Mercure documentation](https://symfony.com/doc/current/mercure.html)
+
+In `.env.production`, set `MERCURE_PUBLIC_URL` to the public HTTPS URL ending in `/.well-known/mercure`, `MERCURE_JWT_ISSUER` to your token issuer, `MERCURE_ALLOWED_ORIGINS` to a space-separated list of app origins, and `MERCURE_JWT_SECRET` to a unique secret such as one generated by `openssl rand -base64 32`. If you build a Vite client, set `VITE_MERCURE_HUB_URL="${MERCURE_PUBLIC_URL}"` there as well. Route the public URL to the hub's port 80 through your HTTPS reverse proxy with response buffering disabled for the event stream. Development allows anonymous subscriptions to public updates. Production subscriptions require a token. [Mercure reverse proxy documentation](https://mercure.rocks/docs/deployment/reverse-proxy)
 
 #### Reverb: a service or a process?
 
@@ -418,13 +457,13 @@ would start a Reverb server.
 
 | | Ship's Reverb service | Reverb as a process |
 |---|---|---|
-| How to choose it | `ship init`: Broadcasting → Reverb | `ship init`: Broadcasting → None, then tick Reverb in the process checklist (or write it in [`processes`](#configuration-shipjson) yourself) |
-| Development | Runs with `ship up`, its port published | Not started; run it from `docker-compose.override.yml` (see `processes`) |
+| How to choose it | `php ship.php init`: Broadcasting → Reverb | `php ship.php init`: Broadcasting → None, then tick Reverb in the process checklist (or write it in [`processes`](#configuration-shipjson) yourself) |
+| Development | Runs with `php ship.php up`, its port published | Not started; run it from `docker-compose.override.yml` (see `processes`) |
 | Production | Runs, in `release.json`'s `http[]` | Runs, in `http[]` |
 | Address the browser uses | `VITE_REVERB_HOST`, baked into the frontend when the release is built | Any setting you name in its `urlSetting` (e.g. `REVERB_PUBLIC_HOST`), so the app can read it at runtime |
 
 Take the service unless your frontend gets Reverb's address at runtime.
-`ship init` only suggests Reverb as a process while the service isn't
+`php ship.php init` only suggests Reverb as a process while the service isn't
 chosen, so with Broadcasting → Reverb it doesn't appear in the process
 checklist.
 
@@ -478,7 +517,7 @@ each, with the same `CENTRIFUGO_REDIS_ADDRESS` (and the same
 server works on all of them). Without a project Redis, `CENTRIFUGO_ENGINE=redis`
 needs `CENTRIFUGO_REDIS_ADDRESS`; there's nothing to default to.
 
-**Turning it on.** After changing the settings, `ship up` in development, or
+**Turning it on.** After changing the settings, `php ship.php up` in development, or
 `docker compose up -d` from the release folder in production, recreates the
 `centrifugo` container with the new engine. Nothing has to be migrated: the
 memory engine had nothing to keep. Turning it off again is the same, with
@@ -486,7 +525,7 @@ memory engine had nothing to keep. Turning it off again is the same, with
 
 **Checking it works.** Centrifugo's `info` API lists every server it is
 connected to through Redis. From the release folder (or the project, with
-`ship exec` in place of `docker compose exec`):
+`php ship.php exec` in place of `docker compose exec`):
 
 ```sh
 docker compose exec centrifugo sh -c \
@@ -518,7 +557,7 @@ a deployment tool knows it may supply them.
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
 | php-fpm + nginx (default, no runtime selected) | `app` runs php-fpm behind a `webserver` nginx container, which also serves the built static assets | Nothing |
-| Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | Before `ship up`, run `ship run composer require laravel/octane` and `ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. Octane's installer sets up the selected server. |
+| Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | `php ship.php init` shows the setup commands for the selected server when they are needed. Run `php ship.php run composer require laravel/octane` to add the package, then `php ship.php run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
 
 Swoole 6.2.6 supports PHP through 8.5. For PHP 8.6, choose PHP-FPM,
 RoadRunner, or FrankenPHP.
@@ -528,23 +567,23 @@ RoadRunner, or FrankenPHP.
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
 | Dusk | Selenium container, `DUSK_DRIVER_URL`, and `APP_URL` set to the app's internal address (`http://webserver`, or `http://app:8000` with Octane) | `composer require --dev laravel/dusk` |
-| Playwright | Browser server container (Chromium, Firefox, WebKit), `PW_TEST_CONNECT_WS_ENDPOINT` so the test runner in `app` launches every browser there, `PLAYWRIGHT_BASE_URL` set to the app's internal address | `npm install -D @playwright/test@1.65` (the same minor version as the server — Playwright refuses a mismatch), and `use: { baseURL: process.env.PLAYWRIGHT_BASE_URL }` in `playwright.config`. No `npx playwright install` needed. Run with `ship npm exec playwright test` |
-| Cypress | Cypress container (Electron, plus Chrome, Firefox and Edge on amd64) with the project mounted at `/e2e`, `CYPRESS_BASE_URL` set to the app's internal address, `CYPRESS_INSTALL_BINARY=0` on `app` so `npm install` there skips the binary | `npm install -D cypress`. Run with `ship exec cypress cypress run` (`--browser chrome` etc.). Test artifacts (screenshots, videos) are written as root on a Linux bind mount |
+| Playwright | Browser server container (Chromium, Firefox, WebKit), `PW_TEST_CONNECT_WS_ENDPOINT` so the test runner in `app` launches every browser there, `PLAYWRIGHT_BASE_URL` set to the app's internal address | `npm install -D @playwright/test@1.65` (the same minor version as the server — Playwright refuses a mismatch), and `use: { baseURL: process.env.PLAYWRIGHT_BASE_URL }` in `playwright.config`. No `npx playwright install` needed. Run with `php ship.php npm exec playwright test` |
+| Cypress | Cypress container (Electron, plus Chrome, Firefox and Edge on amd64) with the project mounted at `/e2e`, `CYPRESS_BASE_URL` set to the app's internal address, `CYPRESS_INSTALL_BINARY=0` on `app` so `npm install` there skips the binary | `npm install -D cypress`. Run with `php ship.php exec cypress cypress run` (`--browser chrome` etc.). Test artifacts (screenshots, videos) are written as root on a Linux bind mount |
 
 #### Browser tests and Vite
 
 Dusk's, Playwright's and Cypress's browsers run in their own containers
 and reach the app at its internal address, not `localhost`, so they can't
-load assets from Vite's dev server (`ship npm run dev` writes
+load assets from Vite's dev server (`php ship.php npm run dev` writes
 `http://localhost:5173` into `public/hot`). Run browser tests against built
 assets: stop the dev server (which removes `public/hot`) and
-`ship npm run build` first.
+`php ship.php npm run build` first.
 
 ### Frontend (`frontend`)
 
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
-| Node.js, npm, Yarn, pnpm | Installed unconditionally in the base image, at the version `ship init`'s "Node.js version" prompt sets (`ship.json`'s `node` field, default 24), with Yarn and pnpm through Corepack; `ship npm run dev` works regardless of whether this group is selected | See [Frontend dev server](#frontend-dev-server-vite-hmr) below for HMR, and [JavaScript package managers](#javascript-package-managers) |
+| Node.js, npm, Yarn, pnpm | Installed unconditionally in the base image, at the version `php ship.php init`'s "Node.js version" prompt sets (`ship.json`'s `node` field, default 24), with Yarn and pnpm through Corepack; `php ship.php npm run dev` works regardless of whether this group is selected | See [Frontend dev server](#frontend-dev-server-vite-hmr) below for HMR, and [JavaScript package managers](#javascript-package-managers) |
 
 #### JavaScript package managers
 
@@ -563,36 +602,36 @@ it), which runs exactly the version `packageManager` names and downloads it on
 first use. Downloaded versions are kept in a volume, so a rebuilt image
 doesn't download them again. npm is the one Node comes with.
 
-`ship init` asks which package manager the project uses, defaulting to the
+`php ship.php init` asks which package manager the project uses, defaulting to the
 one it already uses, and records it in `packageManager`: Yarn's and pnpm's
 current version (a Yarn 1 project stays on Yarn 1), or the npm the project's
 Node version comes with. Choosing a different tool than the project uses
-records the choice, and `ship up` reminds you to finish the switch with
-`ship package-manager`. You can finish the switch before starting the stack.
+records the choice, and `php ship.php up` reminds you to finish the switch with
+`php ship.php package-manager`. You can finish the switch before starting the stack.
 
 Mixing package managers breaks a project quietly: each reads only its own
 lockfile, and they lay out `node_modules` differently. So ship stops it
 early, and every message points at the one command that fixes it:
 
-- `ship yarn add …` in an npm project (or any other tool than the project's)
+- `php ship.php yarn add …` in an npm project (or any other tool than the project's)
   is refused, with the command to use instead;
-- `ship config:test`, `ship build` and `ship release` report lockfiles of
-  more than one tool, and `ship up` reminds you;
-- `ship package-manager <tool>` switches the project. It lists what it will
+- `php ship.php check`, `php ship.php build` and `php ship.php release` report lockfiles of
+  more than one tool, and `php ship.php up` reminds you;
+- `php ship.php package-manager <tool>` switches the project. It lists what it will
   remove (the other tools' lockfiles, `node_modules`, Yarn's Plug'n'Play
   files) and asks first, records the tool, and installs with it. Pick the
-  version with `ship package-manager pnpm@10` or `yarn@4`; without one, Yarn
+  version with `php ship.php package-manager pnpm@10` or `yarn@4`; without one, Yarn
   gets the current stable release and pnpm the latest. Run with the tool the
   project already uses, it only updates the recorded version
-  (`ship package-manager pnpm@latest`). Commit `package.json` and the new
+  (`php ship.php package-manager pnpm@latest`). Commit `package.json` and the new
   lockfile afterwards.
 
 To run another tool on purpose anyway (a one-off `pnpm dlx …` in an npm
-project), `ship exec app pnpm dlx …` isn't checked.
+project), `php ship.php exec app pnpm dlx …` isn't checked.
 
 ## Configuration (`ship.json`)
 
-`ship init` writes this file; you normally don't hand-edit it, but it's a
+`php ship.php init` writes this file; you normally don't hand-edit it, but it's a
 plain, readable JSON document:
 
 ```json
@@ -614,7 +653,7 @@ plain, readable JSON document:
 ```
 
 - `$schema` — the [ship.json schema](https://github.com/ship-ecosystem/spec/blob/main/schemas/ship.schema.json)
-  in the ecosystem's shared specification, which `ship init` writes so
+  in the ecosystem's shared specification, which `php ship.php init` writes so
   editors validate and complete the file. Every Ship package uses it, so the
   field names below mean the same thing in all of them; this package keeps a
   copy in `schema/` that CI checks is identical.
@@ -653,7 +692,7 @@ plain, readable JSON document:
   installed without being listed here — `bcmath` for `dragon-code/support`,
   say. Development-only packages count for the development image only. So
   list an extension here only when your code needs one no package declares,
-  e.g. `gd` for image handling. `ship init` asks for these, after saying
+  e.g. `gd` for image handling. `php ship.php init` asks for these, after saying
   what's added anyway and why, and drops from the list any that are now
   added anyway:
   ```json
@@ -662,7 +701,7 @@ plain, readable JSON document:
   Fed to [`mlocati/docker-php-extension-installer`](https://github.com/mlocati/docker-php-extension-installer),
   which handles each extension's own build dependencies for you.
 - `siloImage` — `"standard"` (the default, omitted) or `"distroless"`: which
-  image the Silo storage service runs. `ship init` asks when Silo is
+  image the Silo storage service runs. `php ship.php init` asks when Silo is
   selected — see [Silo on older CPUs](#silo-on-older-cpus).
 - `publishPorts` — defaults to `false`, so production publishes nothing to
   the host. A reverse proxy (Caddy, Traefik, ...) can reach the HTTP service
@@ -677,7 +716,7 @@ plain, readable JSON document:
   ```json
   "deployCommands": ["php artisan migrate --force", "php artisan telescope:setup-database"]
   ```
-  `ship release --tag` writes these into the release's own
+  `php ship.php release --tag` writes these into the release's own
   `deploy-commands.sh` rather than running them itself — see [Production
   releases](#production-releases) — which brings up the database/cache
   services first (and waits for them to be healthy) before running each
@@ -706,25 +745,25 @@ plain, readable JSON document:
   instead of being SIGKILLed after Compose's default 10s.
 
   **Production only, and the reason development runs "almost" the same
-  stack.** `ship up` doesn't start them: a long-running worker loads your
+  stack.** `php ship.php up` doesn't start them: a long-running worker loads your
   code once, so in development it would keep running the old code after
   every edit until restarted. Start the ones you need yourself, in another
   terminal, inside the app container:
 
   | In production | In development |
   |---|---|
-  | `php artisan horizon` | `ship artisan horizon` (after changing a job: Ctrl+C and start it again) |
-  | `php artisan queue:work` | `ship artisan queue:listen` (reloads your code for every job) |
-  | `php artisan schedule:work` | `ship artisan schedule:work` |
-  | `php artisan reverb:start …` (an `http` process) | a service in `docker-compose.override.yml`, below: the browser needs its port, which `ship artisan` can't publish |
-  | `php bin/console messenger:consume …` | `ship console messenger:consume … -vv` |
-  | `php tempest command:monitor` | `ship tempest command:monitor` |
+  | `php artisan horizon` | `php ship.php artisan horizon` (after changing a job: Ctrl+C and start it again) |
+  | `php artisan queue:work` | `php ship.php artisan queue:listen` (reloads your code for every job) |
+  | `php artisan schedule:work` | `php ship.php artisan schedule:work` |
+  | `php artisan reverb:start …` (an `http` process) | a service in `docker-compose.override.yml`, below: the browser needs its port, which `php ship.php artisan` can't publish |
+  | `php bin/console messenger:consume …` | `php ship.php console messenger:consume … -vv` |
+  | `php tempest command:monitor` | `php ship.php tempest command:monitor` |
 
   Without them, everything else works: requests, Vite, the database. Only
   the work those processes do (queued jobs, scheduled tasks, WebSockets)
   waits until you start them.
 
-  To have one start with `ship up` anyway, or to reach an `http` process
+  To have one start with `php ship.php up` anyway, or to reach an `http` process
   from the browser, add it to
   [`docker-compose.override.yml`](#customizing-the-stack) yourself, from the
   app's development image, with the code mounted and its port published on
@@ -732,7 +771,7 @@ plain, readable JSON document:
   ```yaml
   services:
     reverb:
-      image: 'myproject-app'        # <name>-<app service>, the dev image `ship up` builds
+      image: 'myproject-app'        # <name>-<app service>, the dev image `php ship.php up` builds
       depends_on: [app]
       command: ['php', 'artisan', 'reverb:start', '--host=0.0.0.0', '--port=8080']
       volumes: ['.:/var/www/html']
@@ -744,7 +783,7 @@ plain, readable JSON document:
       restart: unless-stopped
   ```
   After changing code such a worker runs, restart it with the same files
-  `ship up` uses:
+  `php ship.php up` uses:
   `docker compose -f ship/docker-compose.generated.yml -f docker-compose.override.yml --project-directory . restart reverb`.
 
   Write each command as a plain shell command, `$VAR` references
@@ -781,12 +820,12 @@ plain, readable JSON document:
   "horizon": {"command": "php artisan horizon", "healthcheck": "php artisan horizon:status"}
   ```
   `horizon:status` exits 0 only while Horizon runs, so a deployment waits for
-  Horizon itself, not just its container. `ship init` adds it when you tick
+  Horizon itself, not just its container. `php ship.php init` adds it when you tick
   Horizon.
 
 Host-side port collisions (running more than one `ship` project, or
 another tool already using a default port) are handled with environment
-variables at `ship up` time, not by editing `ship.json` — see
+variables at `php ship.php up` time, not by editing `ship.json` — see
 [Running more than one project at once](#running-more-than-one-project-at-once).
 
 ### Adding a service later
@@ -794,12 +833,12 @@ variables at `ship up` time, not by editing `ship.json` — see
 There are two ways to add a service to an existing project.
 
 For most services, add the entry directly to `ship.json`'s `services`
-object (e.g. `"broadcasting": "reverb"`) and run `ship up` again — it
+object (e.g. `"broadcasting": "reverb"`) and run `php ship.php up` again — it
 reads `ship.json` fresh every time, regardless of how it got there. The
-one exception is Garage, which needs a config file `ship init` publishes
-into `ship/garage/`, so add that one by re-running `ship init`.
+one exception is Garage, which needs a config file `php ship.php init` publishes
+into `ship/garage/`, so add that one by re-running `php ship.php init`.
 
-Re-running `ship init` works for every service. It asks about each group
+Re-running `php ship.php init` works for every service. It asks about each group
 again, but every prompt defaults to whatever's already selected, so press
 Enter to keep it. Settings such as `publishPorts`, `deployCommands`, `hostUser`
 and `extensions` carry over from the existing `ship.json`.
@@ -809,17 +848,16 @@ you edited any by hand (the Dockerfile, the nginx config, the dev
 entrypoint), commit or back them up first and re-apply your changes
 afterwards.
 
-Upgrading the `php-ship/ship` package itself is different: `ship up`
-doesn't republish stub files on its own — only `ship init` does — so
-it warns instead, comparing the version recorded at the last `ship
-init` against what's currently installed, and telling you to re-run
-`ship init` if they differ.
+Upgrading the `php-ship/ship` package itself is different: `php ship.php up`
+doesn't republish stub files on its own — only `php ship.php init` does — so
+it warns instead, comparing the version recorded at the last `php ship.php init` against what's currently installed, and telling you to re-run
+`php ship.php init` if they differ.
 
-`ship build`, `ship release` and `ship config:test` go further when it
+`php ship.php build`, `php ship.php release` and `php ship.php check` go further when it
 matters: the published files carry a revision (`ship/.stub-revision`), and
 when the compose files this version generates depend on something newer
 than the published files have (the healthchecks' php-fpm ping, say), they
-refuse to build until `ship init` republishes them, instead of producing a
+refuse to build until `php ship.php init` republishes them, instead of producing a
 release whose images don't match its compose file.
 
 ### Multiple instances of a service
@@ -838,13 +876,13 @@ instance of a service, under a name of your choice:
 ]
 ```
 
-After the main service picker, `ship init` asks about named instances in a
+After the main service picker, `php ship.php init` asks about named instances in a
 separate step. You can add them with or without a primary service. If you
 finish both steps with no services selected, Ship asks
 **Set up this project with just the app?**. Choose **Use only the app** to
 continue or **Choose services** to reopen the picker.
 
-`ship init` validates the instance name. When editing `ship.json` by hand, `name`
+`php ship.php init` validates the instance name. When editing `ship.json` by hand, `name`
 must be lowercase letters, digits, and underscores only, starting with
 a letter (`analytics`, `queue_2` — not `Analytics`, `my analytics`, or
 `2nd-db`) — it becomes two things at once:
@@ -857,7 +895,7 @@ a letter (`analytics`, `queue_2` — not `Analytics`, `my analytics`, or
   array reading those `ANALYTICS_*` variables.
 - The compose service name — `mysql-analytics` here, distinct from the
   plain `mysql` a default MySQL selection would produce, so named
-  volumes (`ship-mysql-analytics-data`) and `ship db analytics` (open
+  volumes (`ship-mysql-analytics-data`) and `php ship.php db analytics` (open
   that instance's shell specifically, instead of the default database's)
   both resolve unambiguously.
 
@@ -877,7 +915,7 @@ the same Docker network: Compose gives every container a network alias
 matching its service name, so two projects each running, say, an `app`
 or a `mysql` collide the instant they join that network together.
 
-After picking services in `ship init`, enter each name at its own prompt.
+After picking services in `php ship.php init`, enter each name at its own prompt.
 At **App service name**, press Enter to keep the current name, typically `app`,
 or type a name such as `client-app` for a shared Docker network. With no optional
 Compose services selected, the app is the only name the wizard asks for.
@@ -898,20 +936,19 @@ Custom names are saved in `ship.json`:
 ```
 
 - `serviceNames` — maps a service's default compose name to a custom
-  one. Every `ship` command that picks a service for you (`ship shell`
-  with no argument, `ship db`, `ship composer`/`ship npm`/`ship yarn`/`ship pnpm`/`ship artisan`,
+  one. Every `ship` command that picks a service for you (`php ship.php shell`
+  with no argument, `php ship.php db`, `php ship.php composer`/`php ship.php npm`/`php ship.php yarn`/`php ship.php pnpm`/`php ship.php artisan`,
   Mutagen sync) follows the rename automatically, as does the env var
   carrying that service's own hostname (`DB_HOST`, `REDIS_HOST`, ...) —
   only the hostname changes; a driver identifier that happens to
   read the same as the old name (`DB_CONNECTION=mysql`) is left alone.
   Rename as many or as few as you need. Named instances start with a
   Compose name such as `mysql-analytics` that can also be customized.
-  Commands where *you* type the service (`ship exec <service> …`, `ship
-  logs <service>`, `ship shell <service>`) take the literal compose name,
-  so after renaming `app` to `admin-app` that's `ship exec admin-app …`.
-  With Nginx, `ship init` writes the app service name into
+  Commands where *you* type the service (`php ship.php exec <service> …`, `php ship.php logs <service>`, `php ship.php shell <service>`) take the literal compose name,
+  so after renaming `app` to `admin-app` that's `php ship.php exec admin-app …`.
+  With Nginx, `php ship.php init` writes the app service name into
   `ship/nginx/default.conf`. If you rename `app` by editing `ship.json`
-  directly, rerun `ship init` to update the upstream.
+  directly, rerun `php ship.php init` to update the upstream.
 - `externalNetwork` — a Docker network created outside `ship` (by another
   compose project, e.g. one running your shared MySQL/Redis/etc., or a
   reverse proxy), or a list of them (`["proxy", "monitoring"]`), attached in
@@ -935,14 +972,14 @@ default alias on a network you share.
 
 ## Production releases
 
-Production is two commands, not a flag on `ship up`:
+Production is two commands, not a flag on `php ship.php up`:
 
 ```bash
-ship build                  # build every project-owned production image
-ship release --tag 1.2.0    # build + assemble the portable release artifact
+php ship.php build                  # build every project-owned production image
+php ship.php release --tag 1.2.0    # build + assemble the portable release artifact
 ```
 
-Both build a materially different image from `ship up`'s dev one, not the
+Both build a materially different image from `php ship.php up`'s dev one, not the
 same one with a flag flipped:
 
 - **No bind mount.** `dev` bind-mounts `.:/var/www/html` so edits are live
@@ -1023,7 +1060,7 @@ for affected versions and upstream fixes.
 
 It is enforced at three points:
 
-- **`ship init` and every command that generates a compose file** reject
+- **`php ship.php init` and every command that generates a compose file** reject
   an end-of-life `php` branch, or a pinned patch release below the floor
   (`"8.4.20"`).
 - **The Dockerfiles' `base` stage** checks the PHP that is actually in the
@@ -1031,9 +1068,9 @@ It is enforced at three points:
   stale `php:8.4-fpm-alpine` that Docker keeps reusing from its local
   cache. The fix is in the error message: `docker pull` that image and
   build again.
-- **`ship build`/`ship release` always pull fresh base images**
+- **`php ship.php build`/`php ship.php release` always pull fresh base images**
   (`build.pull: true` in the production compose file), so a release never
-  ships on a cached, outdated PHP. `ship up` doesn't force a pull, so it
+  ships on a cached, outdated PHP. `php ship.php up` doesn't force a pull, so it
   still works offline.
 
 Both `php.ini` overlays also set `session.upload_progress.enabled=Off`,
@@ -1042,28 +1079,28 @@ nothing uses it. The production overlay sets `fatal_error_backtraces=Off`,
 a setting introduced in PHP 8.5.
 
 The Dockerfile check is part of the published `ship/Dockerfile`, which only
-`ship init` writes; `ship up` warns when the published stubs are older than
+`php ship.php init` writes; `php ship.php up` warns when the published stubs are older than
 the installed ship. The floor lives in `Ship\Support\PhpSecurityFloor`,
 raised whenever php.net ships a security release.
 
 The bundled image installs signed nginx `1.30.8` and matching modules in
 development and production. The bundled listener uses HTTP/1.1. For an existing
-project, refresh its published stubs with `ship init` or update the nginx pin
+project, refresh its published stubs with `php ship.php init` or update the nginx pin
 in its custom Dockerfile, then rebuild. Deploy a new production release to
 update the running PHP and nginx containers.
 
 ### `.env.production`
 
 A single project-level file, `.env.production`, holds the production
-credentials and configuration. `ship init` creates or completes it as
+credentials and configuration. `php ship.php init` creates or completes it as
 described above and adds it to the project's `.gitignore`. If it was previously
 committed, remove it from history and rotate its secrets.
-`ship build`/`ship release` make its values available to
+`php ship.php build`/`php ship.php release` make its values available to
 `docker compose build` (for a hand-edited `ship/Dockerfile`'s own build
 args, via Compose's own `${VAR}` substitution — nothing is baked into an
-image layer just because it's in this file), and `ship release` copies the
+image layer just because it's in this file), and `php ship.php release` copies the
 whole file to the release's own `.env` (unless `--no-env`), read by the
-containers at boot the same way a dev project's `.env` already is. `ship release` fails with a
+containers at boot the same way a dev project's `.env` already is. `php ship.php release` fails with a
 clear error if `.env.production` doesn't exist — there's no silent
 "production ran with no config" failure mode.
 
@@ -1071,7 +1108,7 @@ clear error if `.env.production` doesn't exist — there's no silent
 `VITE_*` setting into the JavaScript it builds, so a release carries the
 values `.env.production` held when it was built: Reverb's or Centrifugo's
 public address (`VITE_REVERB_HOST`, `VITE_CENTRIFUGO_URL`), `VITE_APP_NAME`,
-and so on. `ship build`/`ship release` pass only the `VITE_*` settings to the
+and so on. `php ship.php build`/`php ship.php release` pass only the `VITE_*` settings to the
 production asset build (they end up in public JavaScript anyway; nothing
 else from the file does), with `${OTHER}` references resolved the way Laravel
 resolves them. Changing one means building a new release, and a release must
@@ -1083,13 +1120,13 @@ Selected services' own credentials (`DB_PASSWORD`, `MEILISEARCH_KEY`,
 compose` itself refuses to build or start anything at all if one was never
 set, rather than silently falling back to the same friendly default
 development uses — one every project that forgot would otherwise share.
-This applies to `ship build` too, not only `ship release`: both check for
+This applies to `php ship.php build` too, not only `php ship.php release`: both check for
 a missing required credential up front and fail with a message naming it,
-before Docker is invoked at all. `ship build` only needs `.env.production`
-to exist once a project has a credentialed service selected; `ship release`
+before Docker is invoked at all. `php ship.php build` only needs `.env.production`
+to exist once a project has a credentialed service selected; `php ship.php release`
 always does.
 
-### What `ship release --tag` produces
+### Release artifact contents
 
 ```text
 dist/ship/1.2.0/
@@ -1112,8 +1149,8 @@ archive checksums), the services and their roles, which ones receive HTTP
 (and the framework's health path), the data volumes, the settings by name
 only, the deploy commands, and how to run commands in the running app (its
 service, the user to run them as, its shell, and the framework's console
-commands such as `artisan`). The `ship` commands themselves (`ship shell`,
-`ship artisan`, ...) are for development: a server has nothing but Docker, so
+commands such as `artisan`). The `ship` commands themselves (`php ship.php shell`,
+`php ship.php artisan`, ...) are for development: a server has nothing but Docker, so
 a deployment tool runs those through Compose with what `release.json` says,
 e.g. `docker compose exec -u www-data app php artisan migrate:status`. The
 contract is a draft until it has been tested end to end with a deployment
@@ -1123,8 +1160,7 @@ A few rules keep a release trustworthy:
 
 - **`ship.json` needs a `name`.** It is the release's `app` and the
   Compose project name on the server, which prefixes the data volumes, so
-  it can't depend on the folder the release happens to be built in. `ship
-  release` stops and suggests the name the project resolves to today; keep
+  it can't depend on the folder the release happens to be built in. `php ship.php release` stops and suggests the name the project resolves to today; keep
   that one if the project is already deployed, or the server gets new,
   empty volumes.
 - **A tag is never overwritten silently.** An existing
@@ -1133,7 +1169,7 @@ A few rules keep a release trustworthy:
 - **A release is complete or absent.** It's written under a temporary name
   and renamed into place at the end, `release.json` last; a failure (say,
   an image that fails to export) leaves nothing behind.
-- **Images ship doesn't build are pinned.** `ship release` pulls each one
+- **Images ship doesn't build are pinned.** `php ship.php release` pulls each one
   (Postgres, Redis, ...) and writes `name:tag@sha256:...` into both the
   compose file and `release.json`, so the server runs exactly what was
   released, not whatever the tag points to later.
@@ -1146,10 +1182,10 @@ A few rules keep a release trustworthy:
   `release.json` still lists the settings by name; whoever deploys provides
   them (see the contract's "Settings").
 
-`dist/ship/` is git-ignored (`ship init` adds it to `.gitignore` for you) —
+`dist/ship/` is git-ignored (`php ship.php init` adds it to `.gitignore` for you) —
 a release is generated output, and often genuinely sensitive (it carries
 your `.env.production`), so it's never meant to be committed. On POSIX systems,
-`ship release` makes the release directory accessible only to its owner and
+`php ship.php release` makes the release directory accessible only to its owner and
 sets `.env` permissions to `0600`. On Windows, restrict access to the release
 folder with filesystem ACLs before sharing or uploading it. The artifact is
 also excluded from the Docker build context (`.dockerignore`,
@@ -1157,8 +1193,8 @@ also excluded from the Docker build context (`.dockerignore`,
 keep other build output there), along with `.env`/`.env.*`, `auth.json`,
 and `.npmrc` — without that, a second release built in the same project
 would bake every *earlier* release's own `.env`/images straight into the
-next image via the builder stage's `COPY . .`. `ship init` writes this
-guard, and `ship build`/`ship release` re-apply it too, in case
+next image via the builder stage's `COPY . .`. `php ship.php init` writes this
+guard, and `php ship.php build`/`php ship.php release` re-apply it too, in case
 `.dockerignore` was edited or removed since. Project-owned
 services that build from an identical Dockerfile/target/args (most
 commonly `app` and every `ship.json` `processes` entry, which build from
@@ -1186,13 +1222,11 @@ public HTTP endpoint. Put a TLS reverse proxy on a network named by
 `ship.json` before creating the release if your deployment intentionally
 uses host ports.
 
-`ship` deliberately stops there — there's no `ship deploy` that SSHes
-anywhere or runs any of this remotely for you. Getting the folder onto the
-server (`scp`, a CI artifact upload, a DevOps handoff) and running those
-few commands is on you; what `ship` guarantees is that the artifact itself
-needs nothing else once it's there.
+Transfer the release folder to your server with `scp`, a CI artifact upload,
+or your deployment tooling, then run the commands listed in the release's
+`README.md`.
 
-Built `ship release` on Windows: `deploy-commands.sh`'s executable bit
+Built `php ship.php release` on Windows: `deploy-commands.sh`'s executable bit
 can't actually be set there (NTFS has no Unix executable bit for `chmod()`
 to set), and `ship` warns about this when it applies. Either
 `chmod +x deploy-commands.sh` on the server first, or run it as
@@ -1203,13 +1237,13 @@ to set), and `ship` warns about this when it applies. Either
 The same commands, the same artifact — CI is not a third release format:
 
 ```yaml
-- run: vendor/bin/ship release --tag ${{ github.ref_name }}
+- run: php ship.php release --tag ${{ github.ref_name }}
 - run: # upload dist/ship/${{ github.ref_name }} however your pipeline deploys
 ```
 
-`ship release` fails immediately if `--tag` is missing in a non-interactive
+`php ship.php release` fails immediately if `--tag` is missing in a non-interactive
 run (no tty) rather than prompting and hanging the pipeline — pass `--tag`
-explicitly in CI. Interactively, a plain `ship release` with no `--tag`
+explicitly in CI. Interactively, a plain `php ship.php release` with no `--tag`
 asks for one.
 
 ## HTTPS / TLS
@@ -1260,7 +1294,7 @@ rather than relying on the named volume alone.
 
 ## Frontend dev server (Vite HMR)
 
-`ship npm run dev` runs Vite's dev server inside the `app` container. Its
+`php ship.php npm run dev` runs Vite's dev server inside the `app` container. Its
 port (`${VITE_PORT:-5173}` by default) is published to the host
 automatically in development, so the browser can reach it — but Vite itself
 needs to know to bind somewhere reachable from outside the container, and to
@@ -1294,7 +1328,7 @@ without `?? 5173` here, an unset `VITE_PORT` would leave Vite's own `port`
 option `undefined`.
 
 `strictPort` matters more than it looks: without it, if Vite's default port
-is already taken *inside the container* (e.g. a previous `ship npm run dev`
+is already taken *inside the container* (e.g. a previous `php ship.php npm run dev`
 that wasn't stopped cleanly), Vite silently starts on the next free port
 instead — one the compose file never published — and HMR fails with a
 generic connection error that gives no hint the port even changed.
@@ -1305,7 +1339,7 @@ HTTP+WebSocket server on its own port, the same architecture Laravel Sail
 uses, not something proxied through the same port as the app. `ship`
 doesn't auto-edit an existing `vite.config.js` to add this, since reliably
 patching arbitrary existing JS config isn't something worth the fragility —
-`ship init` prints this exact snippet as a reminder instead, whenever it
+`php ship.php init` prints this exact snippet as a reminder instead, whenever it
 detects `vite` in `package.json` and the existing config doesn't already
 look like it handles this.
 
@@ -1339,16 +1373,15 @@ exactly that:
 "hostUser": true
 ```
 
-`ship up` reads your UID/GID and builds the dev image with them; php-fpm's
+`php ship.php up` reads your UID/GID and builds the dev image with them; php-fpm's
 workers, the boot-time `composer install`, and an Octane server then run as
-you (php-fpm's master stays root — it has to, to drop its workers), and `ship
-exec`/`ship shell`/`ship composer`/`ship npm`/`ship yarn`/`ship pnpm`/`ship artisan` pass `--user` for
+you (php-fpm's master stays root — it has to, to drop its workers), and `php ship.php exec`/`php ship.php shell`/`php ship.php composer`/`php ship.php npm`/`php ship.php yarn`/`php ship.php pnpm`/`php ship.php artisan` pass `--user` for
 the app service, so `vendor/`, `public/build` and `storage/` come out owned by
 you. Development only, and only where there's a non-root POSIX user to match:
 on native Windows (no UIDs; Docker Desktop's bind mounts don't have this
 problem) it does nothing, and it isn't combined with `SHIP_MUTAGEN` —
-`ship up` prints why it was skipped rather than silently running as root.
-Re-run `ship up` after changing it; it's a build argument, so the image
+`php ship.php up` prints why it was skipped rather than silently running as root.
+Re-run `php ship.php up` after changing it; it's a build argument, so the image
 is rebuilt.
 
 **Or fix it after the fact**, for just the paths that bother you, by chowning
@@ -1356,12 +1389,12 @@ them back from *inside* the container (root there can chown to any UID,
 including your own host one):
 
 ```sh
-ship exec app chown -R $(id -u):$(id -g) storage bootstrap/cache vendor public/build
+php ship.php exec app chown -R $(id -u):$(id -g) storage bootstrap/cache vendor public/build
 ```
 
-(`ship exec` takes the literal compose service name, so if you renamed `app`
-via `serviceNames`, use that name here instead — `ship exec admin-app chown …`.
-`ship shell`, `ship artisan`, `ship composer`, `ship npm`, `ship yarn` and `ship pnpm` already follow
+(`php ship.php exec` takes the literal compose service name, so if you renamed `app`
+via `serviceNames`, use that name here instead — `php ship.php exec admin-app chown …`.
+`php ship.php shell`, `php ship.php artisan`, `php ship.php composer`, `php ship.php npm`, `php ship.php yarn` and `php ship.php pnpm` already follow
 the rename on their own.)
 
 Production is unaffected either way — those files are baked into the
@@ -1380,14 +1413,14 @@ XDEBUG_MODE=debug          # or develop,debug
 ```
 
 `app` loads `.env` (`env_file:`), and Xdebug's `XDEBUG_MODE` overrides the
-ini setting, so it takes effect on the next `ship up` with no rebuild — for
+ini setting, so it takes effect on the next `php ship.php up` with no rebuild — for
 php-fpm requests and CLI commands alike. `host.docker.internal` is already
 routed to your host, and `xdebug.start_with_request=trigger` means it only
 connects when your IDE or browser extension asks it to.
 
 ## Faster file sync on Windows/macOS (Mutagen)
 
-`ship up`'s default dev bind mount (the project root, live-mounted into
+`php ship.php up`'s default dev bind mount (the project root, live-mounted into
 `app`/`webserver`) is simple and always in sync, but Docker Desktop's
 translation layer between the host filesystem and its Linux VM makes
 filesystem-heavy work — `composer install`, `npm install`, a large test
@@ -1399,17 +1432,17 @@ the background instead, which avoids that translation-layer overhead. It's
 opt-in, off by default, and a personal machine preference rather than a
 project setting — it's pure overhead with zero benefit on Linux, so it
 isn't something to bake into `ship.json` for a whole team. Set the
-`SHIP_MUTAGEN` environment variable before running `ship up`:
+`SHIP_MUTAGEN` environment variable before running `php ship.php up`:
 
 ```bash
-SHIP_MUTAGEN=1 vendor/bin/ship up
+SHIP_MUTAGEN=1 php ship.php up
 ```
 
-`ship up` creates the sync session after the stack starts and waits for the
-initial sync to finish before reporting success; `ship down` tears the
+`php ship.php up` creates the sync session after the stack starts and waits for the
+initial sync to finish before reporting success; `php ship.php down` tears the
 session down again automatically. Requires
 [Mutagen](https://mutagen.io/documentation/introduction/installation)
-itself to already be installed and on `PATH` — `ship up` fails with a clear
+itself to already be installed and on `PATH` — `php ship.php up` fails with a clear
 error naming it if it isn't.
 
 Never applies in production: the production image bakes the source into
@@ -1424,7 +1457,7 @@ a copy installed on Windows/macOS into the Linux container would hand it
 binaries built for the wrong platform outright. The container bootstraps
 its own `vendor/` the same way it already does without Mutagen (the dev
 image runs `composer install` on boot if `vendor/autoload.php` is
-missing); `node_modules/` needs a `ship npm install`, exactly as it does
+missing); `node_modules/` needs a `php ship.php npm install`, exactly as it does
 with the bind mount.
 
 ## Running more than one project at once
@@ -1433,16 +1466,15 @@ Every generated compose file carries a top-level `name:` (`ship.json`'s own
 `name`, or the project directory's basename if it's unset) — every named
 volume and the default network alias are keyed off it. Set `name` in
 `ship.json` whenever it has to stay the same wherever the project is
-checked out; `ship release` requires it, since it names the release and
+checked out; `php ship.php release` requires it, since it names the release and
 the volumes on the server.
 
-Every published port has an env var override, read at `ship up` time from
+Every published port has an env var override, read at `php ship.php up` time from
 your shell or a `.env` file in the project root:
 
 | Port | Variable | Default |
 |---|---|---|
-| App / nginx | `APP_PORT` | `80` |
-| Octane runtime (serves HTTP itself) | `APP_PORT` | `8000` |
+| App HTTP (nginx or Octane) | `APP_PORT` | `80` |
 | Vite dev server | `VITE_PORT` | `5173` |
 | Reverb | `REVERB_PORT` | `8080` |
 | Centrifugo (and its admin UI) | `CENTRIFUGO_PORT` | `8001` |
@@ -1453,7 +1485,7 @@ If a default is already taken — by another `ship` project, or an unrelated
 container — override it for one invocation:
 
 ```bash
-APP_PORT=8081 VITE_PORT=5174 REVERB_PORT=8082 vendor/bin/ship up
+APP_PORT=8081 VITE_PORT=5174 REVERB_PORT=8082 php ship.php up
 ```
 
 Every one of these binds to `127.0.0.1` in development, not every
@@ -1465,12 +1497,12 @@ set `publishPorts: true` to enable its host mappings (see
 ## Customizing the stack
 
 `ship/docker-compose.generated.yml` is exactly that — generated fresh from
-`ship.json` on every `ship up`, so hand-editing it directly doesn't stick.
+`ship.json` on every `php ship.php up`, so hand-editing it directly doesn't stick.
 To add your own services, or override anything ship's generated file sets,
 add a `docker-compose.override.yml` at your project root — the same file
 name and merge behavior [Docker Compose itself documents](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/).
 Every `ship` command that shells out to `docker compose` picks it up
-automatically if it exists — except `ship build`/`ship release`,
+automatically if it exists — except `php ship.php build`/`php ship.php release`,
 deliberately: it's a dev convenience, and a dev-only `build:` override
 has no business silently reaching a production image or release artifact.
 
@@ -1499,10 +1531,10 @@ key your override entries under the *renamed* service, not the literal
 still keyed `app` either does nothing or creates an unrelated, empty
 service by that name instead of extending the one you actually meant.
 
-For the Dockerfile and nginx/php config `ship init` publishes into `ship/`
-itself, no override file is needed — `ship up` never rewrites those, so
-editing them directly is safe and persists across every `ship up` (until
-you re-run `ship init`, which does overwrite them — see the `ship init`
+For the Dockerfile and nginx/php config `php ship.php init` publishes into `ship/`
+itself, no override file is needed — `php ship.php up` never rewrites those, so
+editing them directly is safe and persists across every `php ship.php up` (until
+you re-run `php ship.php init`, which does overwrite them — see the `php ship.php init`
 row in [Commands](#commands)).
 
 ### Running a command on every container boot
@@ -1523,7 +1555,7 @@ exec "$@"
 ```
 
 This is the dev equivalent of what `EntrypointScriptBuilder` already
-generates for `ship build`/`ship release` (see `FrameworkAdapter::releaseCommands()`)
+generates for `php ship.php build`/`php ship.php release` (see `FrameworkAdapter::releaseCommands()`)
 — useful for anything that needs to run against a real, reachable database
 on every boot (creating a package's own tables if they're missing, warming
 a cache, ...), not just once when dependencies are first installed.
@@ -1547,7 +1579,7 @@ your project) and implement one of the two extension points:
   an optional infrastructure piece (database, cache, runtime, ...). A
   service can also implement any of these:
   - [`ProvidesDatabaseShell`](src/Contracts/ProvidesDatabaseShell.php) —
-    a database's client shell, for `ship db`.
+    a database's client shell, for `php ship.php db`.
   - [`ConfigAwareService`](src/Contracts/ConfigAwareService.php) — read
     `ship.json` (a setting, or the other selected services) before
     building its fragment.
@@ -1559,10 +1591,10 @@ your project) and implement one of the two extension points:
   - [`NeedsAppUrl`](src/Contracts/NeedsAppUrl.php) — the app's internal
     URL, for a browser testing driver.
 - [`Ship\Contracts\FrameworkAdapter`](src/Contracts/FrameworkAdapter.php) —
-  framework-specific console commands (like `ship artisan`) and
+  framework-specific console commands (like `php ship.php artisan`) and
   production boot-time release commands. An adapter can also implement
   [`DescribesRelease`](src/Contracts/DescribesRelease.php) — the framework's
-  name, health path and required settings, for `ship release`.
+  name, health path and required settings, for `php ship.php release`.
 
 See [`docs/adding-a-service.md`](docs/adding-a-service.md) for a worked
 example.
@@ -1573,7 +1605,7 @@ example.
   the extension point. Every optional piece of the stack (database, cache,
   runtime, storage, ...) implements this.
 - [`src/Contracts/FrameworkAdapter.php`](src/Contracts/FrameworkAdapter.php) —
-  the seam a framework-specific wrapper hooks into (`ship artisan`),
+  the seam a framework-specific wrapper hooks into (`php ship.php artisan`),
   without the core package importing that framework.
 - [`src/Docker/ComposeFileBuilder.php`](src/Docker/ComposeFileBuilder.php) —
   merges selected services' compose fragments into a generated

@@ -130,7 +130,7 @@ final class ShipConfig
     {
         if (!is_file($path)) {
             throw new RuntimeException(
-                "No ship.json found at {$path}. Run `ship init` first."
+                "No ship.json found at {$path}. Run `composer exec ship -- init` first."
             );
         }
 

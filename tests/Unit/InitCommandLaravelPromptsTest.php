@@ -86,7 +86,7 @@ final class InitCommandLaravelPromptsTest extends TestCase
         self::assertSame('8.4', $config['php']);
 
         self::assertStringContainsString('past end of life', $tester->getDisplay());
-        self::assertStringContainsString('Run `ship up`', $tester->getDisplay());
+        self::assertStringContainsString('Run `php ship.php up`', $tester->getDisplay());
 
         // Going back is offered in the hints of the steps after the first, not on the first.
         $display = $tester->getDisplay();

@@ -19,7 +19,7 @@ final class OctaneFrankenPhpServiceTest extends TestCase
         $fragment = (new OctaneFrankenPhpService())->composeFragment(ShipEnvironment::Development);
 
         self::assertSame(
-            ['127.0.0.1:${APP_PORT:-8000}:8000', '127.0.0.1:${APP_HTTPS_PORT:-8443}:8443'],
+            ['127.0.0.1:${APP_PORT:-80}:8000', '127.0.0.1:${APP_HTTPS_PORT:-8443}:8443'],
             $fragment['app']['ports'],
         );
     }
@@ -32,7 +32,7 @@ final class OctaneFrankenPhpServiceTest extends TestCase
     {
         $fragment = (new OctaneFrankenPhpService())->composeFragment(ShipEnvironment::Production);
 
-        self::assertSame(['${APP_PORT:-8000}:8000', '${APP_HTTPS_PORT:-8443}:8443'], $fragment['app']['ports']);
+        self::assertSame(['${APP_PORT:-80}:8000', '${APP_HTTPS_PORT:-8443}:8443'], $fragment['app']['ports']);
     }
 
     public function test_it_starts_octane_with_the_frankenphp_server(): void

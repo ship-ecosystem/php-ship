@@ -52,7 +52,7 @@ final class DbCommand extends Command
             $instanceName = null;
 
             if ($databaseKey === null) {
-                $output->writeln('<error>No database service is selected. Run `ship init` and pick '
+                $output->writeln('<error>No database service is selected. Run `php ship.php init` and pick '
                     . 'one, or add a "database" entry to ship.json\'s services object.</error>');
 
                 return Command::FAILURE;
@@ -84,7 +84,7 @@ final class DbCommand extends Command
 
         if (!$service instanceof ProvidesDatabaseShell) {
             $output->writeln(sprintf(
-                '<error>"%s" doesn\'t provide a `ship db` shell.</error>',
+                '<error>"%s" doesn\'t provide a `php ship.php db` shell.</error>',
                 $databaseKey,
             ));
 

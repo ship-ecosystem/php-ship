@@ -14,7 +14,6 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\StreamableInputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ChoiceQuestion;
-use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
  * An interactive command's questions and messages, through Laravel Prompts.
@@ -31,7 +30,7 @@ final class Ui
     /** Whether Prompts draws the interface (see the class comment). */
     public readonly bool $rich;
 
-    private readonly SymfonyStyle $io;
+    private readonly ShipStyle $io;
 
     private bool $fullScreen = false;
 
@@ -44,7 +43,7 @@ final class Ui
      */
     public function __construct(InputInterface $input, private readonly OutputInterface $output, ?bool $rich = null)
     {
-        $this->io = new SymfonyStyle($input, $output);
+        $this->io = new ShipStyle($input, $output);
         $this->rich = $rich ?? $input->isInteractive()
             && $output->isDecorated()
             && PHP_OS_FAMILY !== 'Windows'
@@ -189,7 +188,7 @@ final class Ui
 
     public function warning(string $message): void
     {
-        $this->rich ? \Laravel\Prompts\warning($this->wrap($message)) : $this->io->warning($message);
+        $this->rich ? \Laravel\Prompts\warning($this->wrap($message)) : $this->io->warn($message);
     }
 
     /**
@@ -228,7 +227,7 @@ final class Ui
 
     public function outro(string $message): void
     {
-        $this->rich ? \Laravel\Prompts\outro($message) : $this->io->success($message);
+        $this->io->passed($message);
     }
 
     /**

@@ -6,6 +6,7 @@ namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Ship\Console\Commands\InitCommand;
+use Ship\Docker\EnvFile;
 use Ship\Services\ReverbService;
 use Ship\Services\ServiceRegistry;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -42,19 +43,28 @@ final class InitCommandReverbWarningTest extends TestCase
 
     public function test_it_warns_when_reverb_is_selected_without_the_package_installed(): void
     {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        file_put_contents($this->projectRoot . '/.env', "BROADCAST_CONNECTION=log\n");
+
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
         self::assertStringContainsString('laravel/reverb', $output);
-        self::assertStringContainsString('ship reverb:setup', $output);
+        self::assertStringContainsString('php ship.php run php artisan install:broadcasting --reverb', $output);
+        self::assertStringNotContainsString('--env BROADCAST', $output);
+        self::assertSame('log', EnvFile::parse($this->projectRoot . '/.env')['BROADCAST_CONNECTION']);
     }
 
     public function test_it_warns_when_the_package_is_installed_but_credentials_are_missing(): void
     {
         mkdir($this->projectRoot . '/vendor/laravel/reverb', recursive: true);
+        file_put_contents($this->projectRoot . '/.env', "BROADCAST_CONNECTION=reverb\n");
 
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
-        self::assertStringContainsString('ship reverb:setup', $output);
+        self::assertStringContainsString('php artisan install:broadcasting', $output);
+        self::assertStringContainsString('php artisan reverb:install', $output);
+        self::assertStringContainsString('set BROADCAST_CONNECTION=log in .env', $output);
     }
 
     public function test_it_stays_quiet_when_reverb_is_already_configured(): void
@@ -64,13 +74,13 @@ final class InitCommandReverbWarningTest extends TestCase
         touch($this->projectRoot . '/config/reverb.php');
         file_put_contents($this->projectRoot . '/.env', "REVERB_APP_ID=123\nREVERB_APP_KEY=sample-key\nREVERB_APP_SECRET=sample-secret\n");
 
-        self::assertStringNotContainsString('ship reverb:setup', $this->runInit('Laravel Reverb (WebSockets)'));
+        self::assertStringNotContainsString('php artisan install:broadcasting', $this->runInit('Laravel Reverb (WebSockets)'));
     }
 
     public function test_it_stays_quiet_when_reverb_was_not_selected(): void
     {
         $output = $this->runInit('None');
 
-        self::assertStringNotContainsString('ship reverb:setup', $output);
+        self::assertStringNotContainsString('php artisan install:broadcasting', $output);
     }
 }

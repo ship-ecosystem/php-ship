@@ -46,7 +46,7 @@ final class OctaneSwooleService implements ServiceDefinition
                 'command' => ['sh', '-c', $this->command($environment)],
                 // Octane serves HTTP itself: it answers at all (see Healthchecks::httpServer()).
                 ...(!$environment->isDevelopment() ? ['healthcheck' => Healthchecks::httpServer(8000)] : []),
-                'ports' => [DevPortBinding::bind('${APP_PORT:-8000}:8000', $environment)],
+                'ports' => [DevPortBinding::bind('${APP_PORT:-80}:8000', $environment)],
                 // An Octane server would otherwise run as root in production. See
                 // EntrypointScriptBuilder.
                 'environment' => $environment->isDevelopment() ? [] : ['SHIP_RUN_AS' => 'www-data'],

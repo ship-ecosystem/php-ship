@@ -16,8 +16,8 @@ use Ship\Console\Commands\InitCommand;
 use Ship\Console\Commands\LogsCommand;
 use Ship\Console\Commands\PackageManagerCommand;
 use Ship\Console\Commands\ProxyCommand;
+use Ship\Console\Commands\PsCommand;
 use Ship\Console\Commands\ReleaseCommand;
-use Ship\Console\Commands\ReverbSetupCommand;
 use Ship\Console\Commands\RunCommand;
 use Ship\Console\Commands\ShellCommand;
 use Ship\Console\Commands\UpCommand;
@@ -34,10 +34,12 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\HelpCommand as SymfonyHelpCommand;
 use Symfony\Component\Console\Command\ListCommand;
 use Symfony\Component\Console\Exception\ExceptionInterface;
+use Symfony\Component\Console\Formatter\OutputFormatterStyle;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class Application extends SymfonyApplication
@@ -73,9 +75,9 @@ final class Application extends SymfonyApplication
         $this->registerCommand(new BuildCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new ReleaseCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new DownCommand($this->projectRoot, $runner));
+        $this->registerCommand(new PsCommand($this->projectRoot, $runner));
         $developmentRun = new DevelopmentRun($this->projectRoot, $runner, $registry);
         $this->registerCommand(new RunCommand($this->projectRoot, $developmentRun));
-        $this->registerCommand(new ReverbSetupCommand($this->projectRoot, $developmentRun));
         $this->registerCommand(new ExecCommand($this->projectRoot, $runner));
         $this->registerCommand(new ShellCommand($this->projectRoot, $runner));
         $this->registerCommand(new LogsCommand($this->projectRoot, $runner));
@@ -112,7 +114,7 @@ final class Application extends SymfonyApplication
     {
         $this->addCommand($command);
 
-        if ($command instanceof ProxyCommand || $command instanceof ExecCommand || $command instanceof RunCommand) {
+        if ($command instanceof ProxyCommand || $command instanceof ExecCommand || $command instanceof RunCommand || $command instanceof PsCommand) {
             $this->forwardingCommands[] = (string) $command->getName();
         }
     }
@@ -161,6 +163,17 @@ final class Application extends SymfonyApplication
         }
 
         return parent::doRun($input, $output);
+    }
+
+    protected function configureIO(InputInterface $input, OutputInterface $output): void
+    {
+        parent::configureIO($input, $output);
+
+        $error = new OutputFormatterStyle('red');
+        $output->getFormatter()->setStyle('error', $error);
+        if ($output instanceof ConsoleOutputInterface) {
+            $output->getErrorOutput()->getFormatter()->setStyle('error', $error);
+        }
     }
 
     protected function getDefaultInputDefinition(): InputDefinition

@@ -51,7 +51,7 @@ final class DbCommandTest extends TestCase
         $exitCode = $tester->execute([]);
 
         self::assertSame(Command::FAILURE, $exitCode);
-        self::assertStringContainsString("doesn't provide a `ship db` shell", $tester->getDisplay());
+        self::assertStringContainsString("doesn't provide a `php ship.php db` shell", $tester->getDisplay());
     }
 
     public function test_it_fails_clearly_when_the_named_instance_argument_matches_nothing(): void

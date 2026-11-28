@@ -39,7 +39,7 @@ final class ConfigTestCommandTest extends TestCase
         $exitCode = $this->runCommand();
 
         self::assertSame(Command::FAILURE, $exitCode);
-        self::assertStringContainsString('Run `ship init` first', $this->tester->getDisplay());
+        self::assertStringContainsString('Run `composer exec ship -- init` first', $this->tester->getDisplay());
     }
 
     public function test_it_fails_clearly_on_an_invalid_ship_json(): void
@@ -65,6 +65,7 @@ final class ConfigTestCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $exitCode);
         $display = $this->tester->getDisplay();
+        self::assertStringContainsString('Problems', $display);
         self::assertStringContainsString('not-a-real-service', $display);
         self::assertStringContainsString('1 problem found', $display);
     }
@@ -111,10 +112,13 @@ final class ConfigTestCommandTest extends TestCase
     {
         (new ShipConfig(phpVersion: '8.4', services: []))->toFile($this->projectRoot . '/ship.json');
 
-        $exitCode = $this->runCommand();
+        $exitCode = $this->runCommand(decorated: true);
 
         self::assertSame(Command::SUCCESS, $exitCode);
-        self::assertStringContainsString('look sound', $this->tester->getDisplay());
+        $display = $this->tester->getDisplay();
+        self::assertStringContainsString('look sound', $display);
+        self::assertMatchesRegularExpression('/\x1b\[32m\s*\[OK\]/', $display);
+        self::assertDoesNotMatchRegularExpression('/\x1b\[(?:[0-9]+;)*42(?:;[0-9]+)*m/', $display);
     }
 
     /**
@@ -175,6 +179,7 @@ final class ConfigTestCommandTest extends TestCase
         $exitCode = $this->runCommand();
 
         self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertStringContainsString('Warnings', $this->tester->getDisplay());
         self::assertStringContainsString('client-app', $this->tester->getDisplay());
     }
 
@@ -199,11 +204,11 @@ final class ConfigTestCommandTest extends TestCase
         self::assertStringContainsString('DB_USERNAME', $display);
     }
 
-    private function runCommand(): int
+    private function runCommand(bool $decorated = false): int
     {
         $this->tester = new CommandTester(new ConfigTestCommand($this->projectRoot));
 
-        return $this->tester->execute([]);
+        return $this->tester->execute([], ['decorated' => $decorated]);
     }
 
     /**
@@ -219,6 +224,6 @@ final class ConfigTestCommandTest extends TestCase
 
         self::assertSame(1, $exitCode);
         self::assertStringContainsString('published by an older ship (revision 1; this one needs ' . StubRevision::REQUIRED . ')', $tester->getDisplay());
-        self::assertStringContainsString('Run `ship init`', $tester->getDisplay());
+        self::assertStringContainsString('Run `composer exec ship -- init`', $tester->getDisplay());
     }
 }

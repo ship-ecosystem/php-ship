@@ -42,7 +42,7 @@ final class NginxUpstreamMismatch
         return sprintf(
             '<comment>ship: ship/nginx/default.conf still points at "%s", but ship.json\'s '
                 . 'serviceNames now renames the app service to "%s" -- nginx will fail to resolve '
-                . 'its upstream. Run `ship init` again to republish it (it re-asks every prompt, so '
+                . 'its upstream. Run `php ship.php init` again to republish it (it re-asks every prompt, so '
                 . 'have your current selections ready to re-pick), or edit the `set $upstream_app` '
                 . 'line in that file by hand.</comment>',
             $publishedAppName,

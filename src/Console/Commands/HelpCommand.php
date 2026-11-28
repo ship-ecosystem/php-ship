@@ -17,9 +17,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class HelpCommand extends SymfonyHelpCommand
 {
     private const COMMAND_GROUPS = [
-        'Project setup' => ['init', 'package-manager', 'reverb:setup'],
-        'Development' => ['up', 'down', 'run', 'exec', 'shell', 'db', 'logs', 'composer', 'npm', 'yarn', 'pnpm', 'artisan', 'console', 'tempest'],
-        'Troubleshooting' => ['doctor', 'config:test'],
+        'Project setup' => ['init', 'package-manager'],
+        'Development' => ['up', 'down', 'ps', 'run', 'exec', 'shell', 'db', 'logs', 'composer', 'npm', 'yarn', 'pnpm', 'artisan', 'console', 'tempest'],
+        'Troubleshooting' => ['doctor', 'check'],
         'Production' => ['build', 'release'],
         'Command-line tools' => ['help', 'completion'],
     ];
@@ -35,11 +35,11 @@ final class HelpCommand extends SymfonyHelpCommand
         $this->addOption('short', null, InputOption::VALUE_NONE, 'Skip argument descriptions');
         $this->setDescription('List available commands or show help for one command');
         $this->setHelp(<<<'HELP'
-            See all available commands with <info>ship --help</info>.
+            See all available commands with <info>php ship.php --help</info>.
 
-            See a command's options and examples with <info>ship help init</info> or <info>ship init --help</info>.
+            See a command's options and examples with <info>php ship.php help init</info> or <info>php ship.php init --help</info>.
 
-            Use <info>ship --help --format=json</info> for machine-readable output.
+            Use <info>php ship.php --help --format=json</info> for machine-readable output.
             HELP);
     }
 
@@ -101,7 +101,7 @@ final class HelpCommand extends SymfonyHelpCommand
             $groups['Other commands'] = $commands;
         }
 
-        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  ship command [options] [arguments]', '']);
+        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  php ship.php command [options] [arguments]', '']);
         (new DescriptorHelper())->describe($output, new InputDefinition($application->getDefinition()->getOptions()));
         $output->writeln(['', '', '<comment>Available commands:</comment>']);
         foreach ($groups as $title => $group) {

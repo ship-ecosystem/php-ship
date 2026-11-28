@@ -130,12 +130,12 @@ final class EnvFileTest extends TestCase
         self::assertSame(['SINGLE' => 'a\\b'], EnvFile::parse($path));
     }
 
-    public function test_organize_groups_keys_and_keeps_comments_and_reference_order(): void
+    public function test_organize_removes_comments_and_keeps_reference_order(): void
     {
         $header = "\xEF\xBB\xBF# Sample configuration\n\n";
         $url = 'DB_URL="pg://${DB_USERNAME}@db/app"';
-        $path = $this->writeTempEnv($header . "Z_LAST=example\n# Database user\nDB_USERNAME=demo\n{$url}\nAPP_ENV=local\n");
-        $expected = $header . "APP_ENV=local\n# Database user\nDB_USERNAME=demo\n{$url}\nZ_LAST=example\n";
+        $path = $this->writeTempEnv($header . "Z_LAST=example\n# Database user\nDB_USERNAME=demo # developer login\n{$url}\nAPP_ENV=local\n");
+        $expected = "\xEF\xBB\xBFAPP_ENV=local\nDB_USERNAME=demo\n{$url}\nZ_LAST=example\n";
 
         EnvFile::organize($path);
         self::assertSame($expected, file_get_contents($path));
@@ -148,17 +148,27 @@ final class EnvFileTest extends TestCase
         $multiline = "Z_LAST=example\nSECRET='line one\nSETTING=secret\nline three'\nAPP_ENV=local\n";
         $path = $this->writeTempEnv($multiline);
         EnvFile::organize($path);
-        self::assertSame($multiline, file_get_contents($path));
+        self::assertSame("APP_ENV=local\nSECRET='line one\nSETTING=secret\nline three'\nZ_LAST=example\n", file_get_contents($path));
         self::assertSame([
-            'Z_LAST' => 'example',
-            'SECRET' => "line one\nSETTING=secret\nline three",
             'APP_ENV' => 'local',
+            'SECRET' => "line one\nSETTING=secret\nline three",
+            'Z_LAST' => 'example',
         ], EnvFile::parse($path));
 
         $duplicates = "Z_LAST=example\nAPP_ENV=local\nAPP_ENV=production\n";
         $path = $this->writeTempEnv($duplicates);
         EnvFile::organize($path);
-        self::assertSame($duplicates, file_get_contents($path));
+        self::assertSame("APP_ENV=local\nAPP_ENV=production\nZ_LAST=example\n", file_get_contents($path));
+    }
+
+    public function test_organize_preserves_hashes_inside_values(): void
+    {
+        $path = $this->writeTempEnv("\xEF\xBB\xBFexport DB_HOST=\"old\" # database\r\n# Added by ship init for PostgreSQL\r\nDB_PORT=3306 # Added by ship init\r\nAPI_KEY='line 1\r\n# literal data\r\nline 3' # remove this\r\nAPP_URL=http://localhost/#section\r\nLABEL= # empty\r\nTITLE=\"A # title\" # inline\r\n");
+
+        EnvFile::update($path, [], ['DB_HOST' => 'postgres', 'DB_PORT' => '5432']);
+        EnvFile::organize($path);
+
+        self::assertSame("\xEF\xBB\xBFAPI_KEY='line 1\r\n# literal data\r\nline 3'\r\nAPP_URL=http://localhost/#section\r\nexport DB_HOST=postgres\r\nDB_PORT=5432\r\nLABEL=\r\nTITLE=\"A # title\"\r\n", file_get_contents($path));
     }
 
     public function test_remove_where_only_removes_matching_assignments_and_preserves_multiline_content(): void

@@ -37,7 +37,10 @@ final class StackHealthTest extends TestCase
         );
 
         self::assertSame([], $report['problems']);
-        self::assertSame(['app: built from ship/Dockerfile; running', 'postgres: postgres:17; running; health healthy'], $report['lines']);
+        self::assertSame([
+            ['name' => 'app', 'image' => 'built from ship/Dockerfile', 'state' => 'running', 'health' => ''],
+            ['name' => 'postgres', 'image' => 'postgres:17', 'state' => 'running', 'health' => 'healthy'],
+        ], $report['services']);
     }
 
     public function test_crashed_unhealthy_starting_and_missing_services_are_problems(): void
@@ -71,8 +74,9 @@ final class StackHealthTest extends TestCase
             $tester = new CommandTester(new DoctorCommand($root, new ProcessRunner()));
 
             self::assertSame(1, $tester->execute([]));
-            self::assertStringContainsString('run `ship up`', $tester->getDisplay());
-            self::assertStringContainsString('PHP 8.4', $tester->getDisplay());
+            self::assertStringContainsString('run `php ship.php up`', $tester->getDisplay());
+            self::assertMatchesRegularExpression('/Project\s+PHP\s+Node\.js/', $tester->getDisplay());
+            self::assertMatchesRegularExpression('/ship-doctor-test-[a-f0-9]+\s+8\.4\s+24/', $tester->getDisplay());
         } finally {
             (new Filesystem())->remove($root);
         }
