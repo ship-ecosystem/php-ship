@@ -23,6 +23,9 @@ final class HttpRuntimeServiceTest extends TestCase
             yield $runtime => [$runtime, 'Dockerfile', ['php', '${APP_SERVER_SCRIPT:-server.php}'], null];
         }
         yield 'roadrunner' => ['roadrunner', 'Dockerfile', ['rr', 'serve', '-c', '${ROADRUNNER_CONFIG:-.rr.yaml}'], null];
+        yield 'frankenphp' => ['frankenphp', 'Dockerfile.frankenphp', [
+            'frankenphp', 'php-server', '--root', '${FRANKENPHP_DOCUMENT_ROOT:-public}', '--listen', '0.0.0.0:8000',
+        ], null];
 
         foreach (['symfony' => 'index', 'tempest' => 'worker'] as $framework => $worker) {
             yield $framework => [$framework . '-frankenphp', 'Dockerfile.frankenphp', [

@@ -215,7 +215,7 @@ final class ApplicationTest extends TestCase
         foreach ([...$laravelServices, 'symfony-frankenphp', 'tempest-frankenphp'] as $service) {
             self::assertFalse($plain->has($service), $service);
         }
-        foreach (['selenium', 'centrifugo', 'mercure', 'swoole', 'reactphp', 'roadrunner'] as $service) {
+        foreach (['selenium', 'centrifugo', 'mercure', 'swoole', 'reactphp', 'roadrunner', 'frankenphp'] as $service) {
             self::assertTrue($plain->has($service), $service);
         }
 

@@ -114,7 +114,7 @@ per group, and `additionalServices` adds named second instances (a second
 database, a second Redis) with their own env var prefix:
 
 - Databases: Postgres, MySQL, MariaDB, MongoDB, SQL Server.
-- PHP-FPM with nginx, standalone Swoole, ReactPHP, and RoadRunner, plus
+- PHP-FPM with nginx, standalone Swoole, ReactPHP, RoadRunner, and FrankenPHP, plus
   Laravel Octane and FrankenPHP worker modes for Symfony and Tempest.
 - Object storage: Garage, SeaweedFS, RustFS, Silo.
 - Cache: Redis, Valkey, Memcached. Search: Meilisearch, Elasticsearch,
@@ -581,6 +581,7 @@ a deployment tool knows it may supply them.
 | Swoole (`swoole`) | Swoole PHP extension, `php server.php` | An HTTP server script. [Swoole server example](https://github.com/swoole/swoole-src#start-an-http-server) |
 | ReactPHP (`reactphp`) | `php server.php` | Install `react/http` with `php ship run composer require react/http` and provide an HTTP server script. [ReactPHP HTTP documentation](https://reactphp.org/http/) |
 | RoadRunner (`roadrunner`) | RoadRunner binary, `rr serve -c .rr.yaml` | A [PHP HTTP worker](https://docs.roadrunner.dev/docs/php-worker/worker) and an [HTTP configuration file](https://docs.roadrunner.dev/docs/general/quick-start). |
+| Standalone FrankenPHP (`frankenphp`) | FrankenPHP serving PHP and static files from `public/` | A public PHP entry point such as `public/index.php`. Set `FRANKENPHP_DOCUMENT_ROOT` to use a different public directory. [FrankenPHP classic mode](https://frankenphp.dev/docs/classic/) |
 | Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | `php ship init` shows the setup commands for the selected server when they are needed. Run `php ship run composer require laravel/octane` to add the package, then `php ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
 | FrankenPHP (`symfony-frankenphp`) | FrankenPHP serving `public/`, with `public/index.php` as the worker | Symfony Runtime 7.4 or newer and a front controller that loads `vendor/autoload_runtime.php`. [Symfony integration](https://frankenphp.dev/docs/symfony/) |
 | FrankenPHP (`tempest-frankenphp`) | FrankenPHP serving `public/`, with `public/worker.php` as the worker | Tempest 3.14 or newer and a worker script using `Tempest\Router\WorkerModeApplication`. [Tempest worker setup](https://tempestphp.com/blog/frankenphp-tempest) |

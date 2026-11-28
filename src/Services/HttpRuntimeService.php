@@ -52,6 +52,14 @@ final class HttpRuntimeService implements ServiceDefinition
                 ['ROADRUNNER_CONFIG' => '${ROADRUNNER_CONFIG:-.rr.yaml}'],
                 'Configure .rr.yaml with your PHP worker command and an HTTP listener on 0.0.0.0:8000. Set ROADRUNNER_CONFIG to use a different file.',
             ),
+            new self(
+                'frankenphp',
+                'FrankenPHP (standalone)',
+                ['frankenphp', 'php-server', '--root', '${FRANKENPHP_DOCUMENT_ROOT:-public}', '--listen', '0.0.0.0:' . HttpEntryPoints::SITE_PORT_APP],
+                ['FRANKENPHP_DOCUMENT_ROOT' => '${FRANKENPHP_DOCUMENT_ROOT:-public}'],
+                'FrankenPHP serves PHP and static files from public/ in classic mode. Place your web entry point there or set FRANKENPHP_DOCUMENT_ROOT to your public directory.',
+                frankenPhp: true,
+            ),
         ];
     }
 

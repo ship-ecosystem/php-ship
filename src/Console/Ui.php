@@ -102,10 +102,9 @@ final class Ui
      * don't scroll what the terminal showed away; leaveFullScreen() brings it back, and what's
      * printed after that stays in the scrollback. Prompts' own interface only.
      *
-     * The screen is brought back however the run ends: Prompts handles Ctrl+C by exiting the
-     * process, so a shutdown function restores it and prints $cancelled.
+     * Keep a shutdown handler to restore the original screen if the process exits unexpectedly.
      */
-    public function enterFullScreen(string $cancelled): void
+    public function enterFullScreen(): void
     {
         if (!$this->rich || $this->fullScreen) {
             return;
@@ -115,12 +114,7 @@ final class Ui
         // Switch to the alternate screen, cursor home, clear it.
         $this->output->write("\e[?1049h\e[H\e[2J");
 
-        register_shutdown_function(function () use ($cancelled): void {
-            if ($this->fullScreen) {
-                $this->leaveFullScreen();
-                $this->output->writeln($cancelled);
-            }
-        });
+        register_shutdown_function($this->leaveFullScreen(...));
     }
 
     public function leaveFullScreen(): void

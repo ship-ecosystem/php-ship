@@ -6,6 +6,7 @@ namespace Ship\Console\Commands;
 
 use FilesystemIterator;
 use Ship\Config\ShipConfig;
+use Ship\Console\PromptCancelled;
 use Ship\Console\Ui;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\RequiresPhpExtensions;
@@ -93,7 +94,7 @@ final class InitCommand extends Command
         $ui = ($this->ui)($input, $output);
         // The questions get a clean screen; the terminal's earlier content comes back with the
         // summary below it (see Ui::enterFullScreen()).
-        $ui->enterFullScreen('Ship setup was cancelled: nothing was written.');
+        $ui->enterFullScreen();
         $ui->intro('Ship setup');
 
         $existing = $this->readExistingConfig();
@@ -324,8 +325,16 @@ final class InitCommand extends Command
         // printed (which would otherwise vanish with the alternate screen).
         try {
             $answers = $form->submit();
+        } catch (PromptCancelled) {
+            $answers = null;
         } finally {
             $ui->leaveFullScreen();
+        }
+
+        if ($answers === null) {
+            $output->writeln('Ship setup cancelled. No files were written.');
+
+            return Command::SUCCESS;
         }
 
         if ($ui->rich) {

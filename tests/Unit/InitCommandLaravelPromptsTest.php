@@ -48,6 +48,24 @@ final class InitCommandLaravelPromptsTest extends TestCase
     }
 
     #[RunInSeparateProcess]
+    public function test_ctrl_c_returns_success_and_restores_the_terminal_before_reporting_cancellation(): void
+    {
+        Prompt::fake([Key::ENTER, Key::CTRL_C]);
+        $tester = new CommandTester(new InitCommand(
+            $this->projectRoot,
+            new ServiceRegistry(ServiceRegistry::defaults()),
+            ui: static fn (InputInterface $input, OutputInterface $output): Ui => new Ui($input, $output, rich: true),
+        ));
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString("\e[?1049lShip setup cancelled. No files were written.", $tester->getDisplay());
+        self::assertFileDoesNotExist($this->projectRoot . '/ship.json');
+        self::assertFileDoesNotExist($this->projectRoot . '/ship');
+        self::assertFileDoesNotExist($this->projectRoot . '/.env');
+        self::assertDirectoryDoesNotExist($this->projectRoot . '/docker/ship');
+    }
+
+    #[RunInSeparateProcess]
     public function test_arrow_keys_choose_services_and_an_invalid_version_is_asked_again(): void
     {
         $registry = new ServiceRegistry(ServiceRegistry::defaults());

@@ -6,6 +6,7 @@ namespace Ship\Console;
 
 use Laravel\Prompts\Exceptions\FormRevertedException;
 use Laravel\Prompts\FormBuilder;
+use Laravel\Prompts\Prompt;
 
 /**
  * Questions asked as steps of one Prompts form (see Ui::form()): Ctrl+U on a step's first question
@@ -60,7 +61,14 @@ final class Form
      */
     public function submit(): array
     {
-        return $this->form->submit();
+        Prompt::cancelUsing(static fn (): never => throw new PromptCancelled());
+
+        try {
+            return $this->form->submit();
+        } finally {
+            Prompt::cancelUsing(null);
+            Prompt::preventReverting();
+        }
     }
 
     private function offeringBack(\Closure $step): \Closure

@@ -145,7 +145,7 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(26, ServiceRegistry::defaults());
+        self::assertCount(27, ServiceRegistry::defaults());
         self::assertCount(5, (new LaravelAdapter())->services());
     }
 }
