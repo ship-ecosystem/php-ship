@@ -8,7 +8,7 @@ FROM node:${NODE_VERSION}-alpine AS node
 FROM ghcr.io/roadrunner-server/roadrunner:3.2.0@sha256:40ffb13dc9a5801f0430d401bd8c453264e6d86643651c2cdd70340223f3139f AS roadrunner
 FROM php:${PHP_VERSION}-fpm-alpine AS php-base
 
-# Only standalone RoadRunner selects this stage. BuildKit skips it for the other runtimes.
+# Standalone RoadRunner selects this base. Octane adds the same binary to the final images below.
 FROM php-base AS php-with-roadrunner
 COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr
 
@@ -125,6 +125,11 @@ RUN if [ "$HOST_UID" = "0" ]; then         sed -i 's/^user = .*/user = root/; s/
 ENTRYPOINT ["/usr/local/bin/ship-entrypoint"]
 CMD ["php-fpm", "--allow-to-run-as-root"]
 
+# Add RoadRunner after the dev layers so existing PHP extension layers can be reused.
+FROM dev AS dev-octane-roadrunner
+COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr
+COPY docker/ship/octane-roadrunner.yaml /usr/local/share/ship/octane-roadrunner.yaml
+
 # ---- builder -----------------------------------------------------------
 FROM base AS builder
 COPY --from=composer:2.10.3 /usr/bin/composer /usr/bin/composer
@@ -160,6 +165,10 @@ COPY docker/ship/prod/entrypoint.sh /usr/local/bin/ship-entrypoint
 RUN chmod +x /usr/local/bin/ship-entrypoint
 ENTRYPOINT ["/usr/local/bin/ship-entrypoint"]
 CMD ["php-fpm"]
+
+FROM prod AS prod-octane-roadrunner
+COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr
+COPY docker/ship/octane-roadrunner.yaml /usr/local/share/ship/octane-roadrunner.yaml
 
 # ---- dev-nginx / prod-nginx ----------------------------------------------
 # In the same Dockerfile as the PHP stages so prod-nginx can COPY --from=assets without relying

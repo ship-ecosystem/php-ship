@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use Ship\Config\ShipConfig;
 use Ship\Contracts\ShipEnvironment;
+use Ship\Docker\ComposeFileBuilder;
 use Ship\Services\OctaneRoadRunnerService;
+use Ship\Services\ServiceRegistry;
+use Ship\Support\PhpSecurityFloor;
+use Symfony\Component\Yaml\Yaml;
 
 final class OctaneRoadRunnerServiceTest extends TestCase
 {
@@ -14,11 +19,25 @@ final class OctaneRoadRunnerServiceTest extends TestCase
     {
         $fragment = (new OctaneRoadRunnerService())->composeFragment(ShipEnvironment::Production);
 
-        self::assertSame(
-            ['sh', '-c', 'php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000'],
-            $fragment['app']['command'],
-        );
+        $command = $fragment['app']['command'];
+        self::assertSame(['sh', '-c'], array_slice($command, 0, 2));
+        self::assertStringContainsString('rr_config=/usr/local/share/ship/octane-roadrunner.yaml', $command[2]);
+        self::assertStringContainsString('if [ -f .rr.yaml ]; then rr_config=.rr.yaml; fi', $command[2]);
+        self::assertStringContainsString('exec php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000 --rr-config="$$rr_config"', $command[2]);
         self::assertSame(['${APP_PORT:-80}:8000'], $fragment['app']['ports']);
+    }
+
+    public function test_dev_and_prod_select_the_images_that_bundle_roadrunner(): void
+    {
+        $builder = new ComposeFileBuilder(new ServiceRegistry([new OctaneRoadRunnerService()]));
+        $config = new ShipConfig(phpVersion: '8.5', services: ['runtime' => 'octane-roadrunner']);
+        $dev = Yaml::parse($builder->build($config, ShipEnvironment::Development));
+        $prod = Yaml::parse($builder->build($config, ShipEnvironment::Production));
+
+        self::assertSame('dev-octane-roadrunner', $dev['services']['app']['build']['target']);
+        self::assertSame('prod-octane-roadrunner', $prod['services']['app']['build']['target']);
+        self::assertSame(PhpSecurityFloor::buildArg(), $dev['services']['app']['build']['args']['PHP_SECURITY_FLOOR']);
+        self::assertSame(PhpSecurityFloor::buildArg(), $prod['services']['app']['build']['args']['PHP_SECURITY_FLOOR']);
     }
 
     /**
@@ -30,10 +49,8 @@ final class OctaneRoadRunnerServiceTest extends TestCase
         $dev = (new OctaneRoadRunnerService())->composeFragment(ShipEnvironment::Development);
         $prod = (new OctaneRoadRunnerService())->composeFragment(ShipEnvironment::Production);
 
-        self::assertSame(
-            ['sh', '-c', 'if [ -d node_modules/chokidar ]; then php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000 --watch; else php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000; fi'],
-            $dev['app']['command'],
-        );
+        self::assertStringContainsString('if [ -d node_modules/chokidar ]; then', $dev['app']['command'][2]);
+        self::assertStringContainsString('--watch; else', $dev['app']['command'][2]);
         self::assertStringNotContainsString('chokidar', $prod['app']['command'][2]);
         self::assertStringNotContainsString('--watch', $prod['app']['command'][2]);
     }

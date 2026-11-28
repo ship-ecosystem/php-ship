@@ -698,7 +698,7 @@ final class ComposeFileBuilder
         foreach ($services as $name => $service) {
             $target = $service['build']['target'] ?? null;
 
-            if (!in_array($target, ['dev', 'prod'], true)) {
+            if (!in_array($target, ['dev', 'prod', 'dev-octane-roadrunner', 'prod-octane-roadrunner'], true)) {
                 continue;
             }
 
@@ -813,6 +813,7 @@ final class ComposeFileBuilder
     ): array {
         $target = $environment->isDevelopment() ? 'dev' : 'prod';
         $runtime = $config->services['runtime'] ?? null;
+        $appTarget = $runtime === 'octane-roadrunner' ? $target . '-octane-roadrunner' : $target;
 
         // Mutagen syncs into the container's filesystem, so a bind mount on the same path would
         // fight it. A named volume lets "webserver" share the synced tree.
@@ -823,7 +824,7 @@ final class ComposeFileBuilder
                 'build' => [
                     'context' => '.',
                     'dockerfile' => 'docker/ship/Dockerfile',
-                    'target' => $target,
+                    'target' => $appTarget,
                     'args' => [
                         'PHP_VERSION' => $config->phpVersion,
                         'NODE_VERSION' => $config->nodeVersion,

@@ -48,13 +48,16 @@ final class OctaneRoadRunnerService implements ServiceDefinition
      */
     private function command(ShipEnvironment $environment): string
     {
-        $start = 'php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000';
+        // Passing a config explicitly prevents Octane from touching a project file at startup.
+        $config = 'rr_config=/usr/local/share/ship/octane-roadrunner.yaml; '
+            . 'if [ -f .rr.yaml ]; then rr_config=.rr.yaml; fi; ';
+        $start = 'exec php artisan octane:start --server=roadrunner --host=0.0.0.0 --port=8000 --rr-config="$$rr_config"';
 
         if (!$environment->isDevelopment()) {
-            return $start;
+            return $config . $start;
         }
 
-        return "if [ -d node_modules/chokidar ]; then {$start} --watch; else {$start}; fi";
+        return $config . "if [ -d node_modules/chokidar ]; then {$start} --watch; else {$start}; fi";
     }
 
     public function environmentVariables(?string $instanceName = null): array

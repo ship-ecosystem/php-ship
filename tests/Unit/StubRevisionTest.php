@@ -46,18 +46,23 @@ final class StubRevisionTest extends TestCase
         self::assertNull(StubRevision::problem($this->projectRoot));
     }
 
-    public function test_development_runtimes_that_need_revision_five_stubs_prompt_for_init(): void
+    public function test_development_runtimes_that_need_newer_stubs_prompt_for_init(): void
     {
         file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', "4\n");
 
         self::assertStringContainsString('php ship init', (string) StubRevision::developmentProblem($this->projectRoot, 'roadrunner'));
         self::assertStringContainsString('php ship init', (string) StubRevision::developmentProblem($this->projectRoot, 'tempest-frankenphp'));
-        self::assertNull(StubRevision::developmentProblem($this->projectRoot, 'octane-roadrunner'));
+        self::assertStringContainsString('php ship init', (string) StubRevision::developmentProblem($this->projectRoot, 'octane-roadrunner'));
         self::assertStringContainsString('revision 4; this one needs 5', (string) StubRevision::problem($this->projectRoot, 'symfony-frankenphp'));
         self::assertNull(StubRevision::problem($this->projectRoot, 'octane-frankenphp'));
 
         file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', "5\n");
 
         self::assertNull(StubRevision::developmentProblem($this->projectRoot, 'roadrunner'));
+        self::assertStringContainsString('revision 5; this one needs 6', (string) StubRevision::problem($this->projectRoot, 'octane-roadrunner'));
+
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', "6\n");
+
+        self::assertNull(StubRevision::developmentProblem($this->projectRoot, 'octane-roadrunner'));
     }
 }

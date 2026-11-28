@@ -12,6 +12,7 @@ namespace Ship\Support;
  * the assets stage's PACKAGE_MANAGER (docker/ship/build-assets.sh), and turns off the production JIT,
  * which crashes PHP 8.5's php-fpm workers. Revision 4 moves the build context paths to docker/ship/.
  * Revision 5 adds the standalone RoadRunner binary and the FrankenPHP worker configuration.
+ * Revision 6 bundles RoadRunner in the Octane image targets.
  *
  * Building against older published files would produce images the generated compose file doesn't
  * match (a healthcheck that can never pass, a bundle without its VITE_* settings), so `ship build`
@@ -21,15 +22,16 @@ final class StubRevision
 {
     public const REQUIRED = 4;
 
-    public const CURRENT = 5;
+    public const CURRENT = 6;
 
     private const HTTP_RUNTIME_REVISION = 5;
 
     /** Development runtimes that consume a newly published Dockerfile feature. */
     public static function developmentProblem(string $projectRoot, ?string $runtime): ?string
     {
-        return self::needsHttpRuntimeFiles($runtime)
-            && self::published($projectRoot) < self::HTTP_RUNTIME_REVISION
+        $required = self::requiredFor($runtime);
+
+        return $required > self::REQUIRED && self::published($projectRoot) < $required
             ? 'run `php ship init` to publish the Docker files for the selected runtime.'
             : null;
     }
@@ -52,7 +54,7 @@ final class StubRevision
         }
 
         $published = self::published($projectRoot);
-        $required = self::needsHttpRuntimeFiles($runtime) ? self::HTTP_RUNTIME_REVISION : self::REQUIRED;
+        $required = self::requiredFor($runtime);
 
         if ($published >= $required) {
             return null;
@@ -68,8 +70,12 @@ final class StubRevision
         );
     }
 
-    private static function needsHttpRuntimeFiles(?string $runtime): bool
+    private static function requiredFor(?string $runtime): int
     {
-        return in_array($runtime, ['roadrunner', 'symfony-frankenphp', 'tempest-frankenphp'], true);
+        return match ($runtime) {
+            'octane-roadrunner' => 6,
+            'roadrunner', 'symfony-frankenphp', 'tempest-frankenphp' => self::HTTP_RUNTIME_REVISION,
+            default => self::REQUIRED,
+        };
     }
 }

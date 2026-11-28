@@ -582,7 +582,7 @@ a deployment tool knows it may supply them.
 | ReactPHP (`reactphp`) | `php server.php` | Install `react/http` with `php ship run composer require react/http` and provide an HTTP server script. [ReactPHP HTTP documentation](https://reactphp.org/http/) |
 | RoadRunner (`roadrunner`) | RoadRunner binary, `rr serve -c .rr.yaml` | A [PHP HTTP worker](https://docs.roadrunner.dev/docs/php-worker/worker) and an [HTTP configuration file](https://docs.roadrunner.dev/docs/general/quick-start). |
 | Standalone FrankenPHP (`frankenphp`) | FrankenPHP serving PHP and static files from `public/` | A public PHP entry point such as `public/index.php`. Set `FRANKENPHP_DOCUMENT_ROOT` to use a different public directory. [FrankenPHP classic mode](https://frankenphp.dev/docs/classic/) |
-| Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | `php ship init` shows the setup commands for the selected server when they are needed. Run `php ship run composer require laravel/octane` to add the package, then `php ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
+| Octane (Swoole/RoadRunner/FrankenPHP) | Swoole extension or RoadRunner binary for the selected server, plus `OCTANE_SERVER` | `php ship init` shows the setup commands for the selected server when they are needed. Run `php ship run composer require laravel/octane` to add the package, then `php ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
 | FrankenPHP (`symfony-frankenphp`) | FrankenPHP serving `public/`, with `public/index.php` as the worker | Symfony Runtime 7.4 or newer and a front controller that loads `vendor/autoload_runtime.php`. [Symfony integration](https://frankenphp.dev/docs/symfony/) |
 | FrankenPHP (`tempest-frankenphp`) | FrankenPHP serving `public/`, with `public/worker.php` as the worker | Tempest 3.14 or newer and a worker script using `Tempest\Router\WorkerModeApplication`. [Tempest worker setup](https://tempestphp.com/blog/frankenphp-tempest) |
 
@@ -592,7 +592,11 @@ read `APP_LISTEN_HOST` and `APP_LISTEN_PORT` in your script. Set
 `APP_SERVER_SCRIPT` to run a different file relative to the project root.
 Swoole 6.2.6 supports PHP through 8.5.
 
-With RoadRunner, set `http.address` in `.rr.yaml` to `0.0.0.0:8000`. Set
+Ship bundles RoadRunner in Octane’s development and production images. Octane
+uses the project’s `.rr.yaml` when present and Ship’s default configuration
+otherwise.
+
+With standalone RoadRunner, set `http.address` in `.rr.yaml` to `0.0.0.0:8000`. Set
 `ROADRUNNER_CONFIG` to use another config file relative to the project root.
 In either FrankenPHP worker mode, `FRANKENPHP_WORKER` can point to another
 worker using its absolute path inside the container.
