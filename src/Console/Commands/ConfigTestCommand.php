@@ -112,7 +112,7 @@ final class ConfigTestCommand extends Command
             $this->problems[] = "{$phpProblem} Set \"php\" in ship.json (or re-run `php ship init`).";
         }
 
-        $stubProblem = StubRevision::problem($this->projectRoot);
+        $stubProblem = StubRevision::problem($this->projectRoot, $config->services['runtime'] ?? null);
         if ($stubProblem !== null) {
             $this->problems[] = $stubProblem;
         }

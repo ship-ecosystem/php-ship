@@ -58,6 +58,7 @@ RUN npm install --global --no-fund --no-audit "corepack@${COREPACK_VERSION}" \
     && mkdir -p "$COREPACK_HOME" && chmod 1777 "$COREPACK_HOME"
 
 WORKDIR /var/www/html
+COPY docker/ship/frankenphp.Caddyfile /usr/local/share/ship/frankenphp.Caddyfile
 
 # ---- dev -------------------------------------------------------------
 FROM base AS dev
@@ -87,8 +88,7 @@ RUN if [ "$HOST_UID" != "0" ]; then \
 # when HOST_UID is unset (already root-owned).
 RUN chown -R "$HOST_UID:$HOST_GID" /data/caddy /config/caddy
 ENTRYPOINT ["/usr/local/bin/ship-entrypoint"]
-# No CMD: Octane manages FrankenPHP itself via `php artisan octane:start --server=frankenphp`,
-# which OctaneFrankenPhpService sets as the compose `command:`.
+# Compose supplies the command for the selected FrankenPHP runtime.
 
 # ---- builder -----------------------------------------------------------
 FROM base AS builder
@@ -116,12 +116,11 @@ COPY --from=assets /var/www/html /var/www/html
 # The generated entrypoint: see stubs/docker/php/Dockerfile.
 COPY docker/ship/prod/entrypoint.sh /usr/local/bin/ship-entrypoint
 RUN chmod +x /usr/local/bin/ship-entrypoint
-# OctaneFrankenPhpService sets SHIP_RUN_AS=www-data and the entrypoint drops to it, so Caddy's
-# state/certificate directories must be writable by www-data.
+# The FrankenPHP services set SHIP_RUN_AS=www-data. Caddy's state and certificate directories
+# must be writable by www-data after the entrypoint switches users.
 RUN chown -R www-data:www-data /data/caddy /config/caddy
 ENTRYPOINT ["/usr/local/bin/ship-entrypoint"]
 
 # Disables the base image's HEALTHCHECK (Caddy's admin /metrics endpoint): it reports whether
-# Caddy is alive, not whether the PHP worker can serve requests, so a broken app would still read
-# "healthy". No Octane runtime has a healthcheck.
+# Caddy is alive even when no PHP worker can serve requests. Ship sets healthchecks in Compose.
 HEALTHCHECK NONE

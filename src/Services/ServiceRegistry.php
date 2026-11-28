@@ -81,6 +81,7 @@ final class ServiceRegistry
             new GarageService(),
             new RustFsService(),
             new SiloService(),
+            ...HttpRuntimeService::standalone(),
             new MeilisearchService(),
             new ElasticsearchService(),
             new TypesenseService(),

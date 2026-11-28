@@ -17,6 +17,7 @@ use Ship\Docker\ProjectEnv;
 use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
 use Ship\Node\PackageManagerVersions;
+use Ship\Services\HttpRuntimeService;
 use Ship\Services\OctaneSwooleService;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\PhpSecurityFloor;
@@ -171,7 +172,7 @@ final class InitCommand extends Command
             $form->addIf(
                 static fn (array $answers): bool => in_array($group, $answers['kinds'] ?? [], true),
                 static function (array $answers, mixed $previous) use ($ui, $label, $hint, $choices, $existing, $group): string {
-                    // "None" last, so a kind ticked by mistake (an Octane runtime when php-fpm
+                    // "None" last, so a kind ticked by mistake (a runtime when php-fpm
                     // will do) can still be left out; the menu starts on a real service.
                     $choices += [self::NONE => $group === 'runtime' ? 'None (PHP-FPM behind nginx)' : 'None'];
                     $current = is_string($previous) ? $previous : ($existing->services[$group] ?? null);
@@ -385,7 +386,13 @@ final class InitCommand extends Command
 
         $this->updateEnvFiles($ui, $config);
         $this->warnAboutViteDevServerConfigIfNeeded($ui);
-        $needsSetupBeforeUp = false;
+        $runtime = isset($selected['runtime']) && $this->registry->has($selected['runtime'])
+            ? $this->registry->get($selected['runtime'])
+            : null;
+        $needsSetupBeforeUp = $runtime instanceof HttpRuntimeService;
+        if ($runtime instanceof HttpRuntimeService) {
+            $ui->info($runtime->setupHint());
+        }
         foreach (Frameworks::serviceSetup($this->projectRoot, $selected, $this->extensionFrameworkAdapters) as $setup) {
             if (isset($setup['warning'])) {
                 $ui->warning($setup['warning']);
@@ -1138,7 +1145,7 @@ final class InitCommand extends Command
 
         $filesystem->mirror($packageRoot . '/stubs/docker/php', $target, options: ['override' => true]);
 
-        // nginx is only needed without an Octane runtime (see ComposeFileBuilder::baseServices()).
+        // nginx is only needed for the default PHP-FPM runtime.
         // It builds through docker/ship/Dockerfile, so only its config is published.
         if (! isset($selected['runtime'])) {
             $filesystem->mkdir($target . '/nginx');
@@ -1273,7 +1280,7 @@ final class InitCommand extends Command
         return [
             'database' => ['Database', 'The app\'s primary database; add more below'],
             'cache' => ['Cache', 'Sessions, cache and queues'],
-            'runtime' => ['Application runtime', 'An Octane server, or None for PHP-FPM behind nginx'],
+            'runtime' => ['Application runtime', 'An HTTP server, or None for PHP-FPM behind nginx'],
             'storage' => ['Object storage', 'An S3-compatible bucket for uploads'],
             'search' => ['Search engine', ''],
             'mail' => ['Mail capture', 'Catches every email sent in development'],

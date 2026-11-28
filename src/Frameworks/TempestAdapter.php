@@ -7,9 +7,11 @@ namespace Ship\Frameworks;
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\RequiresPhpVersion;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
+use Ship\Services\HttpRuntimeService;
 
 /**
  * Tempest (tempestphp.com): its `tempest` console, and the production steps its deployment guide
@@ -20,7 +22,7 @@ use Ship\Contracts\SuggestsProcesses;
  * under .tempest/, which the entrypoint hands to www-data after these commands (see
  * EntrypointScriptBuilder).
  */
-final class TempestAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, RequiresPhpVersion, SuggestsProcesses
+final class TempestAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, ProvidesServices, RequiresPhpVersion, SuggestsProcesses
 {
     /**
      * Tempest 3, the current major version, requires PHP ^8.5.
@@ -46,6 +48,19 @@ final class TempestAdapter implements FrameworkAdapter, DescribesRelease, Provid
     public function consoleCommands(): array
     {
         return ['tempest' => 'php tempest'];
+    }
+
+    public function services(): array
+    {
+        return [HttpRuntimeService::frankenPhp(
+            'tempest-frankenphp',
+            'FrankenPHP (Tempest worker)',
+            '/var/www/html/public/worker.php',
+            'Use Tempest 3.14 or newer and provide public/worker.php using Tempest\\Router\\WorkerModeApplication. '
+                . 'If SIGNING_KEY is empty, run `php ship run php tempest key:generate`. '
+                . 'Run `php ship run php tempest discovery:generate` before starting the workers. '
+                . 'Set FRANKENPHP_WORKER to use another worker inside the container.',
+        )];
     }
 
     /**

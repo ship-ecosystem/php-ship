@@ -158,7 +158,7 @@ final class ComposeFileBuilder
         $seleniumAlias = $httpServiceName === 'app' && in_array($appUrlVariables['app'] ?? null, ['APP_URL', 'SELENIUM_BASE_URL'], true)
             ? 'app.ship.test'
             : null;
-        $appUrl = 'http://' . ($seleniumAlias ?? $httpServiceName) . ($hasWebserver ? '' : ':8000');
+        $appUrl = 'http://' . ($seleniumAlias ?? $httpServiceName) . ($hasWebserver ? '' : ':' . HttpEntryPoints::SITE_PORT_APP);
 
         foreach ($appUrlVariables as $target => $variable) {
             $target = $target === 'app' ? $appServiceName : ($serviceNames[$target] ?? $target);
@@ -697,6 +697,10 @@ final class ComposeFileBuilder
             }
         }
 
+        if (in_array($config->services['runtime'] ?? null, [OctaneSwooleService::KEY, 'swoole'], true)) {
+            $extensions = array_diff($extensions, ['swoole']);
+        }
+
         return implode(' ', array_values(array_unique($extensions)));
     }
 
@@ -786,6 +790,7 @@ final class ComposeFileBuilder
                         'PHP_VERSION' => $config->phpVersion,
                         'NODE_VERSION' => $config->nodeVersion,
                         'OCTANE_RUNTIME' => $this->runtimeBuildArg($runtime),
+                        ...($runtime === 'roadrunner' ? ['SHIP_PHP_BASE' => 'php-with-roadrunner'] : []),
                         'PHP_EXTENSIONS' => $this->phpExtensionsBuildArg($config, $this->projectRoot, $environment),
                         // The production `npm run build` bakes .env.production's VITE_* settings into
                         // the bundle. Read from the build's environment, not written into this file
@@ -839,7 +844,7 @@ final class ComposeFileBuilder
     private function runtimeBuildArg(?string $runtime): string
     {
         return match ($runtime) {
-            OctaneSwooleService::KEY => 'swoole',
+            OctaneSwooleService::KEY, 'swoole' => 'swoole',
             'octane-roadrunner' => 'roadrunner',
             'octane-frankenphp' => 'frankenphp',
             default => 'fpm',

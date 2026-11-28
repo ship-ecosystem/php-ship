@@ -24,11 +24,11 @@ final class StubRevisionTest extends TestCase
     }
 
     /**
-     * The revision `ship init` publishes is the one this version requires.
+     * The revision `ship init` publishes is the latest one Ship knows.
      */
-    public function test_the_published_stubs_carry_the_required_revision(): void
+    public function test_the_published_stubs_carry_the_current_revision(): void
     {
-        self::assertSame((string) StubRevision::REQUIRED, trim((string) file_get_contents(dirname(__DIR__, 2) . '/stubs/docker/php/.stub-revision')));
+        self::assertSame((string) StubRevision::CURRENT, trim((string) file_get_contents(dirname(__DIR__, 2) . '/stubs/docker/php/.stub-revision')));
     }
 
     public function test_stubs_published_before_revisions_existed_count_as_revision_one(): void
@@ -44,5 +44,20 @@ final class StubRevisionTest extends TestCase
 
         file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', (StubRevision::REQUIRED + 1) . "\n");
         self::assertNull(StubRevision::problem($this->projectRoot));
+    }
+
+    public function test_development_runtimes_that_need_revision_five_stubs_prompt_for_init(): void
+    {
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', "4\n");
+
+        self::assertStringContainsString('php ship init', (string) StubRevision::developmentProblem($this->projectRoot, 'roadrunner'));
+        self::assertStringContainsString('php ship init', (string) StubRevision::developmentProblem($this->projectRoot, 'tempest-frankenphp'));
+        self::assertNull(StubRevision::developmentProblem($this->projectRoot, 'octane-roadrunner'));
+        self::assertStringContainsString('revision 4; this one needs 5', (string) StubRevision::problem($this->projectRoot, 'symfony-frankenphp'));
+        self::assertNull(StubRevision::problem($this->projectRoot, 'octane-frankenphp'));
+
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', "5\n");
+
+        self::assertNull(StubRevision::developmentProblem($this->projectRoot, 'roadrunner'));
     }
 }

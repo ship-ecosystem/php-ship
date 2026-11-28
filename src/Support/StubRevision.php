@@ -11,6 +11,7 @@ namespace Ship\Support;
  * healthchecks ask for and the assets stage's VITE_ENV; revision 3 adds Corepack (Yarn, pnpm) and
  * the assets stage's PACKAGE_MANAGER (docker/ship/build-assets.sh), and turns off the production JIT,
  * which crashes PHP 8.5's php-fpm workers. Revision 4 moves the build context paths to docker/ship/.
+ * Revision 5 adds the standalone RoadRunner binary and the FrankenPHP worker configuration.
  *
  * Building against older published files would produce images the generated compose file doesn't
  * match (a healthcheck that can never pass, a bundle without its VITE_* settings), so `ship build`
@@ -19,6 +20,19 @@ namespace Ship\Support;
 final class StubRevision
 {
     public const REQUIRED = 4;
+
+    public const CURRENT = 5;
+
+    private const HTTP_RUNTIME_REVISION = 5;
+
+    /** Development runtimes that consume a newly published Dockerfile feature. */
+    public static function developmentProblem(string $projectRoot, ?string $runtime): ?string
+    {
+        return self::needsHttpRuntimeFiles($runtime)
+            && self::published($projectRoot) < self::HTTP_RUNTIME_REVISION
+            ? 'run `php ship init` to publish the Docker files for the selected runtime.'
+            : null;
+    }
 
     /**
      * Files published before revisions were recorded count as revision 1.
@@ -30,7 +44,7 @@ final class StubRevision
         return is_file($file) ? (int) trim((string) file_get_contents($file)) : 1;
     }
 
-    public static function problem(string $projectRoot): ?string
+    public static function problem(string $projectRoot, ?string $runtime = null): ?string
     {
         if (!is_dir($projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY)
             && ProjectLayout::isPublishedDirectory($projectRoot . '/' . ProjectLayout::LEGACY_DIRECTORY)) {
@@ -38,8 +52,9 @@ final class StubRevision
         }
 
         $published = self::published($projectRoot);
+        $required = self::needsHttpRuntimeFiles($runtime) ? self::HTTP_RUNTIME_REVISION : self::REQUIRED;
 
-        if ($published >= self::REQUIRED) {
+        if ($published >= $required) {
             return null;
         }
 
@@ -49,7 +64,12 @@ final class StubRevision
                 . 'again: every prompt defaults to your current selection, so you can press Enter through '
                 . 'them. It overwrites the files in docker/ship/, so commit or back up any you edited by hand first.',
             $published,
-            self::REQUIRED,
+            $required,
         );
+    }
+
+    private static function needsHttpRuntimeFiles(?string $runtime): bool
+    {
+        return in_array($runtime, ['roadrunner', 'symfony-frankenphp', 'tempest-frankenphp'], true);
     }
 }

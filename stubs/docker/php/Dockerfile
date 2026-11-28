@@ -1,10 +1,18 @@
 ARG PHP_VERSION=8.5
 ARG OCTANE_RUNTIME=fpm
 ARG NODE_VERSION=24
+ARG SHIP_PHP_BASE=php-base
 
 FROM node:${NODE_VERSION}-alpine AS node
 
-FROM php:${PHP_VERSION}-fpm-alpine AS base
+FROM ghcr.io/roadrunner-server/roadrunner:3.2.0@sha256:40ffb13dc9a5801f0430d401bd8c453264e6d86643651c2cdd70340223f3139f AS roadrunner
+FROM php:${PHP_VERSION}-fpm-alpine AS php-base
+
+# Only standalone RoadRunner selects this stage. BuildKit skips it for the other runtimes.
+FROM php-base AS php-with-roadrunner
+COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr
+
+FROM ${SHIP_PHP_BASE} AS base
 ARG OCTANE_RUNTIME
 
 # Refuses to build on a PHP patch release with known security vulnerabilities, or on an end-of-life
@@ -47,8 +55,8 @@ RUN curl -fsSL "https://github.com/mlocati/docker-php-extension-installer/releas
     && echo "${INSTALL_PHP_EXTENSIONS_SHA256}  /usr/local/bin/install-php-extensions" | sha256sum -c - \
     && chmod +x /usr/local/bin/install-php-extensions
 
-# Laravel uses phpredis by default. Swoole needs a compiled extension, while RoadRunner is a
-# separate binary. Ship picks PHP 8.6-compatible releases when it builds on that branch.
+# Laravel uses phpredis by default. The standalone and Octane Swoole runtimes both use the
+# pinned Swoole extension. OCTANE_RUNTIME is also the build argument for standalone Swoole.
 COPY docker/ship/install-ship-extension.sh /usr/local/share/ship/install-ship-extension.sh
 ARG REDIS_EXTENSION_VERSION=""
 ARG SWOOLE_EXTENSION_VERSION=6.2.6

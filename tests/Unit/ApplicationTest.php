@@ -212,10 +212,10 @@ final class ApplicationTest extends TestCase
         $plain = $registry->getValue((new Application($this->projectRoot))->get('init'));
         $laravelServices = ['dusk', 'reverb', 'octane-swoole', 'octane-roadrunner', 'octane-frankenphp'];
 
-        foreach ($laravelServices as $service) {
+        foreach ([...$laravelServices, 'symfony-frankenphp', 'tempest-frankenphp'] as $service) {
             self::assertFalse($plain->has($service), $service);
         }
-        foreach (['selenium', 'centrifugo', 'mercure'] as $service) {
+        foreach (['selenium', 'centrifugo', 'mercure', 'swoole', 'reactphp', 'roadrunner'] as $service) {
             self::assertTrue($plain->has($service), $service);
         }
 
@@ -225,6 +225,22 @@ final class ApplicationTest extends TestCase
         foreach ($laravelServices as $service) {
             self::assertTrue($laravel->has($service), $service);
         }
+        self::assertFalse($laravel->has('symfony-frankenphp'));
+        self::assertFalse($laravel->has('tempest-frankenphp'));
+
+        unlink($this->projectRoot . '/artisan');
+        mkdir($this->projectRoot . '/bin');
+        touch($this->projectRoot . '/bin/console');
+        $symfony = $registry->getValue((new Application($this->projectRoot))->get('init'));
+        self::assertTrue($symfony->has('symfony-frankenphp'));
+        self::assertFalse($symfony->has('tempest-frankenphp'));
+
+        unlink($this->projectRoot . '/bin/console');
+        touch($this->projectRoot . '/tempest');
+        file_put_contents($this->projectRoot . '/composer.json', '{"require":{"tempest/framework":"^3.14"}}');
+        $tempest = $registry->getValue((new Application($this->projectRoot))->get('init'));
+        self::assertTrue($tempest->has('tempest-frankenphp'));
+        self::assertFalse($tempest->has('symfony-frankenphp'));
     }
 
     public function test_init_preserves_explicit_framework_services_if_detection_fails(): void

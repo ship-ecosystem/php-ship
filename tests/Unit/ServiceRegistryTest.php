@@ -12,6 +12,7 @@ use Ship\Services\CypressService;
 use Ship\Services\DuskService;
 use Ship\Services\ElasticsearchService;
 use Ship\Services\GarageService;
+use Ship\Services\HttpRuntimeService;
 use Ship\Services\MailpitService;
 use Ship\Services\MariaDbService;
 use Ship\Services\MeilisearchService;
@@ -110,6 +111,7 @@ final class ServiceRegistryTest extends TestCase
         yield 'GarageService' => [GarageService::class];
         yield 'RustFsService' => [RustFsService::class];
         yield 'SiloService' => [SiloService::class];
+        yield 'HttpRuntimeService' => [HttpRuntimeService::class];
         yield 'OctaneSwooleService' => [OctaneSwooleService::class];
         yield 'OctaneRoadRunnerService' => [OctaneRoadRunnerService::class];
         yield 'OctaneFrankenPhpService' => [OctaneFrankenPhpService::class];
@@ -143,7 +145,7 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(23, ServiceRegistry::defaults());
+        self::assertCount(26, ServiceRegistry::defaults());
         self::assertCount(5, (new LaravelAdapter())->services());
     }
 }

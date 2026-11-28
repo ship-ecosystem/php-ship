@@ -21,6 +21,7 @@ use Ship\Runtime\ProcessRunner;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\ProjectLayout;
 use Ship\Support\ShipVersion;
+use Ship\Support\StubRevision;
 use Ship\Sync\MutagenSync;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -56,6 +57,12 @@ final class UpCommand extends Command
         $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
         if (!is_dir($this->projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY)) {
             $output->writeln('<error>ship: run `composer exec ship -- init` to publish docker/ship/ before starting the stack.</error>');
+
+            return Command::FAILURE;
+        }
+        $runtimeProblem = StubRevision::developmentProblem($this->projectRoot, $config->services['runtime'] ?? null);
+        if ($runtimeProblem !== null) {
+            $output->writeln("<error>ship: {$runtimeProblem}</error>");
 
             return Command::FAILURE;
         }

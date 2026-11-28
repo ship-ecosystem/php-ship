@@ -49,7 +49,7 @@ final class ProductionBuildRunner
     ): ?array {
         // The generated compose file relies on the published stubs (see StubRevision); building
         // against older ones would ship images it doesn't match.
-        $stubProblem = StubRevision::problem($projectRoot);
+        $stubProblem = StubRevision::problem($projectRoot, $config->services['runtime'] ?? null);
         if ($stubProblem !== null) {
             $output->writeln("<error>ship: {$stubProblem}</error>");
 

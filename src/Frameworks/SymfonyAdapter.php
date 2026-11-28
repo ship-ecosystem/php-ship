@@ -7,15 +7,17 @@ namespace Ship\Frameworks;
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
+use Ship\Services\HttpRuntimeService;
 use Ship\Support\ComposerPackages;
 use Symfony\Component\Yaml\Yaml;
 
 /**
  * Symfony's `bin/console`/`cache:clear` equivalents of LaravelAdapter's `artisan`/`optimize`.
  */
-final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, SuggestsProcesses
+final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, ProvidesServices, SuggestsProcesses
 {
     public function detect(string $projectRoot): bool
     {
@@ -28,6 +30,16 @@ final class SymfonyAdapter implements FrameworkAdapter, DescribesRelease, Provid
         return [
             'console' => 'php bin/console',
         ];
+    }
+
+    public function services(): array
+    {
+        return [HttpRuntimeService::frankenPhp(
+            'symfony-frankenphp',
+            'FrankenPHP (Symfony worker)',
+            '/var/www/html/public/index.php',
+            'Use symfony/runtime 7.4 or newer and a public/index.php front controller that loads vendor/autoload_runtime.php. Set FRANKENPHP_WORKER to use another worker inside the container.',
+        )];
     }
 
     /**

@@ -15,13 +15,15 @@ use Ship\Services\ServiceRegistry;
  * ComposeFileBuilder (which attaches them to an external network) and release.json's `http`.
  *
  * The site is "webserver" (nginx, port 80) when there is one, otherwise "app" itself, which an
- * Octane runtime serves on port 8000. Services implementing ExposesHttp add their own entries, and
+ * HTTP runtime serves on port 8000. Services implementing ExposesHttp add their own entries, and
  * ship.json processes with an `http` block theirs (see ShipConfig::$processHttp).
  */
 final class HttpEntryPoints
 {
     public const SITE_PORT_NGINX = 80;
-    public const SITE_PORT_OCTANE = 8000;
+    public const SITE_PORT_APP = 8000;
+
+    public const SITE_PORT_OCTANE = self::SITE_PORT_APP;
 
     /**
      * @param array<string, array<string, mixed>> $services the generated compose services, with
@@ -42,7 +44,7 @@ final class HttpEntryPoints
 
         $entries = [isset($services[$webserverServiceName])
             ? ['service' => $webserverServiceName, 'port' => self::SITE_PORT_NGINX, 'role' => 'site', 'health' => null, 'urlSetting' => null]
-            : ['service' => $appServiceName, 'port' => self::SITE_PORT_OCTANE, 'role' => 'site', 'health' => null, 'urlSetting' => null]];
+            : ['service' => $appServiceName, 'port' => self::SITE_PORT_APP, 'role' => 'site', 'health' => null, 'urlSetting' => null]];
 
         foreach ($config->services as $key) {
             $service = $registry->get($key);

@@ -84,7 +84,7 @@ a runtime — is a class implementing `Ship\Contracts\ServiceDefinition`.
 
 - **A browser that has to reach the app** (a testing driver) shouldn't
   guess its address: it's `http://webserver` with nginx but
-  `http://app:8000` with an Octane runtime, and either can be renamed.
+  `http://app:8000` with an application HTTP runtime, and either can be renamed.
   Implement `Ship\Contracts\NeedsAppUrl` instead, naming the container
   and variable that should hold it (`DuskService`: `APP_URL` on `app`;
   `CypressService`: `CYPRESS_BASE_URL` on its own container), and

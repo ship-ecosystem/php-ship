@@ -9,6 +9,7 @@ use Ship\Contracts\ShipEnvironment;
 use Ship\Runtime\ProcessRunner;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\ProjectLayout;
+use Ship\Support\StubRevision;
 use Ship\Sync\MutagenSync;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -36,6 +37,12 @@ final class DevelopmentRun
         }
 
         $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
+        $runtimeProblem = StubRevision::developmentProblem($this->projectRoot, $config->services['runtime'] ?? null);
+        if ($runtimeProblem !== null) {
+            $output->writeln("<error>ship: {$runtimeProblem}</error>");
+
+            return 1;
+        }
         $user = HostUser::detect();
         $buildUser = $config->hostUser && !MutagenSync::isEnabled() ? $user : null;
         // The temporary container writes directly to the project, even when the running stack

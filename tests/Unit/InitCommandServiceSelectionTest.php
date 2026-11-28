@@ -249,6 +249,19 @@ final class InitCommandServiceSelectionTest extends TestCase
         self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
     }
 
+    public function test_a_plain_project_can_select_reactphp_and_get_its_setup_instructions(): void
+    {
+        $command = new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults()));
+        $tester = new CommandTester($command);
+        $tester->setInputs(['', 'Application runtime', 'ReactPHP']);
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertSame(['runtime' => 'reactphp'], $this->shipJson()['services']);
+        self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
+        self::assertStringContainsString('php ship run composer require react/http', $tester->getDisplay());
+        self::assertStringContainsString('APP_SERVER_SCRIPT=server.php', (string) file_get_contents($this->projectRoot . '/.env'));
+    }
+
     public function test_garages_config_stub_is_published_only_when_garage_is_selected(): void
     {
         $this->runInit([

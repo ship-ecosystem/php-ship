@@ -68,8 +68,8 @@ repository.
 **Development runs almost the same stack production runs.**
 
 - Sail serves the app with `php artisan serve`, PHP's built-in development
-  server. ship runs nginx + php-fpm, or the Octane server you pick (Swoole,
-  RoadRunner or FrankenPHP), in development and production alike, so you
+  server. Ship runs your selected [application runtime](#application-runtime-runtime)
+  in development and production alike, so you
   find problems before production does.
 - `processes` (queue workers, Horizon, the scheduler), `deployCommands`
   (migrations) and the framework's boot-time optimize step are part of the
@@ -114,8 +114,8 @@ per group, and `additionalServices` adds named second instances (a second
 database, a second Redis) with their own env var prefix:
 
 - Databases: Postgres, MySQL, MariaDB, MongoDB, SQL Server.
-- PHP-FPM with nginx, plus Octane with Swoole, RoadRunner or
-  FrankenPHP in Laravel projects.
+- PHP-FPM with nginx, standalone Swoole, ReactPHP, and RoadRunner, plus
+  Laravel Octane and FrankenPHP worker modes for Symfony and Tempest.
 - Object storage: Garage, SeaweedFS, RustFS, Silo.
 - Cache: Redis, Valkey, Memcached. Search: Meilisearch, Elasticsearch,
   Typesense. Mail: Mailpit.
@@ -320,6 +320,7 @@ command, for example `php ship run --env BROADCAST_CONNECTION=log -- php artisan
 ## Services
 
 When Ship detects Laravel, init offers Dusk, Reverb, and the Octane runtimes.
+Symfony and Tempest projects each get a FrankenPHP worker runtime option.
 
 `php ship init` asks for at most one service per group, and `additionalServices` adds
 named second instances where that makes sense (see
@@ -573,10 +574,27 @@ a deployment tool knows it may supply them.
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
 | php-fpm + nginx (default, no runtime selected) | `app` runs php-fpm behind a `webserver` nginx container, which also serves the built static assets | Nothing |
+| Swoole (`swoole`) | Swoole PHP extension, `php server.php` | An HTTP server script. [Swoole server example](https://github.com/swoole/swoole-src#start-an-http-server) |
+| ReactPHP (`reactphp`) | `php server.php` | Install `react/http` with `php ship run composer require react/http` and provide an HTTP server script. [ReactPHP HTTP documentation](https://reactphp.org/http/) |
+| RoadRunner (`roadrunner`) | RoadRunner binary, `rr serve -c .rr.yaml` | A [PHP HTTP worker](https://docs.roadrunner.dev/docs/php-worker/worker) and an [HTTP configuration file](https://docs.roadrunner.dev/docs/general/quick-start). |
 | Octane (Swoole/RoadRunner/FrankenPHP) | `swoole` PHP extension (Swoole only), `OCTANE_SERVER` | `php ship init` shows the setup commands for the selected server when they are needed. Run `php ship run composer require laravel/octane` to add the package, then `php ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
+| FrankenPHP (`symfony-frankenphp`) | FrankenPHP serving `public/`, with `public/index.php` as the worker | Symfony Runtime 7.4 or newer and a front controller that loads `vendor/autoload_runtime.php`. [Symfony integration](https://frankenphp.dev/docs/symfony/) |
+| FrankenPHP (`tempest-frankenphp`) | FrankenPHP serving `public/`, with `public/worker.php` as the worker | Tempest 3.14 or newer and a worker script using `Tempest\Router\WorkerModeApplication`. [Tempest worker setup](https://tempestphp.com/blog/frankenphp-tempest) |
 
-Swoole 6.2.6 supports PHP through 8.5. For PHP 8.6, choose PHP-FPM,
-RoadRunner, or FrankenPHP.
+Standalone servers and FrankenPHP workers use `0.0.0.0:8000` inside the app
+container. `APP_PORT` defaults to `80` on your machine in development. With Swoole and ReactPHP,
+read `APP_LISTEN_HOST` and `APP_LISTEN_PORT` in your script. Set
+`APP_SERVER_SCRIPT` to run a different file relative to the project root.
+Swoole 6.2.6 supports PHP through 8.5.
+
+With RoadRunner, set `http.address` in `.rr.yaml` to `0.0.0.0:8000`. Set
+`ROADRUNNER_CONFIG` to use another config file relative to the project root.
+In either FrankenPHP worker mode, `FRANKENPHP_WORKER` can point to another
+worker using its absolute path inside the container.
+
+For Tempest, set `SIGNING_KEY` with `php ship run php tempest key:generate`
+if the project has no key yet. Run `php ship run php tempest discovery:generate`
+before starting the workers to prepare Tempest's cache.
 
 ### Browser testing (`testing`)
 
@@ -1521,7 +1539,7 @@ your shell or a `.env` file in the project root:
 
 | Port | Variable | Default |
 |---|---|---|
-| App HTTP (nginx or Octane) | `APP_PORT` | `80` |
+| App HTTP | `APP_PORT` | `80` |
 | Vite dev server | `VITE_PORT` | `5173` |
 | Reverb | `REVERB_PORT` | `8080` |
 | Centrifugo (and its admin UI) | `CENTRIFUGO_PORT` | `8001` |

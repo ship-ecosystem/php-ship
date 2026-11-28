@@ -21,8 +21,14 @@ final class OctaneSwooleService implements ServiceDefinition
     public static function phpVersionProblem(string $phpVersion, ?string $runtime): ?string
     {
         // The pinned Swoole version declares a maximum PHP version of 8.5.99.
-        return $runtime === self::KEY && version_compare($phpVersion, '8.6', '>=')
-            ? 'Octane (Swoole) supports PHP through 8.5. Choose PHP 8.5 or a different runtime.'
+        $label = match ($runtime) {
+            self::KEY => 'Octane (Swoole)',
+            'swoole' => 'Swoole',
+            default => null,
+        };
+
+        return $label !== null && version_compare($phpVersion, '8.6', '>=')
+            ? "{$label} supports PHP through 8.5. Choose PHP 8.5 or a different runtime."
             : null;
     }
 
