@@ -21,7 +21,7 @@ final class ServiceEnvironmentContractTest extends TestCase
         $registry = new ServiceRegistry(ServiceRegistry::defaults());
 
         foreach ($contract as $provider => $keys) {
-            $service = $registry->get($provider === 'selenium' ? 'dusk' : $provider);
+            $service = $registry->get($provider);
             $variables = array_keys($service->environmentVariables());
             if ($service instanceof NeedsAppUrl && isset($service->appUrlVariables()['app'])) {
                 $variables[] = $service->appUrlVariables()['app'];

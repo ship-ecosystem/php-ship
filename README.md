@@ -121,7 +121,7 @@ database, a second Redis) with their own env var prefix:
   Typesense. Mail: Mailpit.
 - Real-time: Reverb, or Centrifugo for any framework (with an opt-in Redis
   engine to run several servers as one). Queues: RabbitMQ.
-- Browser testing: Dusk, Playwright or Cypress, each in its own container,
+- Browser testing: Dusk, standalone Selenium, Playwright or Cypress, each in its own container,
   given the app's internal address.
 
 Selecting a service also wires its PHP extensions into the image (MongoDB's
@@ -570,9 +570,40 @@ RoadRunner, or FrankenPHP.
 
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
-| Dusk | Selenium container, `DUSK_DRIVER_URL`, and `APP_URL` set to the app's internal address (`http://webserver`, or `http://app:8000` with Octane) | `composer require --dev laravel/dusk` |
+| Dusk | Selenium container, `DUSK_DRIVER_URL`, and `APP_URL` set to the app's internal address (`http://webserver`, or `http://app.ship.test:8000` with Octane and the default app name) | [Set up Laravel Dusk](#laravel-dusk) |
+| Selenium | Standalone Chromium with `SELENIUM_REMOTE_URL` and `SELENIUM_BASE_URL` in the app container | Use a WebDriver client for your framework or language. Connect to `SELENIUM_REMOTE_URL` and navigate to `SELENIUM_BASE_URL`. |
 | Playwright | Browser server container (Chromium, Firefox, WebKit), `PW_TEST_CONNECT_WS_ENDPOINT` so the test runner in `app` launches every browser there, `PLAYWRIGHT_BASE_URL` set to the app's internal address | `npm install -D @playwright/test@1.65` (the same minor version as the server — Playwright refuses a mismatch), and `use: { baseURL: process.env.PLAYWRIGHT_BASE_URL }` in `playwright.config`. No `npx playwright install` needed. Run with `php ship.php npm exec playwright test` |
 | Cypress | Cypress container (Electron, plus Chrome, Firefox and Edge on amd64) with the project mounted at `/e2e`, `CYPRESS_BASE_URL` set to the app's internal address, `CYPRESS_INSTALL_BINARY=0` on `app` so `npm install` there skips the binary | `npm install -D cypress`. Run with `php ship.php exec cypress cypress run` (`--browser chrome` etc.). Test artifacts (screenshots, videos) are written as root on a Linux bind mount |
+
+#### Laravel Dusk
+
+In a Laravel app with Dusk selected, install the package and scaffold its
+browser tests.
+
+```bash
+php ship.php run composer require --dev laravel/dusk
+php ship.php run php artisan dusk:install
+```
+
+In `tests/DuskTestCase.php`, keep the generated `driver()` method that reads
+`DUSK_DRIVER_URL`. Update `prepare()` to start a local ChromeDriver only
+when the remote URL is unset.
+
+```php
+#[BeforeClass]
+public static function prepare(): void
+{
+    if (! ($_ENV['DUSK_DRIVER_URL'] ?? env('DUSK_DRIVER_URL'))) {
+        static::startChromeDriver(['--port=9515']);
+    }
+}
+```
+
+Start the stack with `php ship.php up`, then run `php ship.php artisan dusk`.
+For Dusk and standalone Selenium, Ship gives the default Octane container a
+Docker network alias of `app.ship.test` because Chromium enforces HTTPS on the
+bare hostname `app`. If you publish Selenium's port 4444 locally, its dashboard
+is at `http://localhost:4444/ui/`.
 
 #### Browser tests and Vite
 

@@ -11,7 +11,9 @@ use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeFileBuilder;
+use Ship\Services\DuskService;
 use Ship\Services\PostgresService;
+use Ship\Services\SeleniumService;
 use Ship\Services\ServiceRegistry;
 use Ship\Services\SiloService;
 use Ship\Services\SupportsNamedInstances;
@@ -79,6 +81,33 @@ final class InitCommandServiceSelectionTest extends TestCase
         $this->runInit(['None']);
 
         self::assertFileExists($this->projectRoot . '/ship/nginx/default.conf');
+    }
+
+    public function test_laravel_dusk_selection_explains_remote_browser_setup(): void
+    {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        $command = new InitCommand($this->projectRoot, new ServiceRegistry([new DuskService(), new SeleniumService()]));
+        $tester = new CommandTester($command);
+        $tester->setInputs(['', 'Browser testing', 'Dusk (Selenium/Chromium)']);
+
+        self::assertSame(0, $tester->execute([]));
+        $output = $tester->getDisplay();
+        self::assertStringContainsString('php ship.php run composer require --dev laravel/dusk', $output);
+        self::assertStringContainsString('php ship.php run php artisan dusk:install', $output);
+        self::assertStringContainsString('use DUSK_DRIVER_URL in driver()', $output);
+        self::assertStringContainsString('php ship.php artisan dusk', $output);
+    }
+
+    public function test_a_plain_project_can_select_selenium_without_dusk(): void
+    {
+        $command = new InitCommand($this->projectRoot, new ServiceRegistry([new DuskService(), new SeleniumService()]));
+        $tester = new CommandTester($command);
+        $tester->setInputs(['', 'Browser testing', 'Selenium (standalone Chromium)']);
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertSame(['testing' => 'selenium'], $this->shipJson()['services']);
+        self::assertStringNotContainsString('php ship.php run php artisan dusk:install', $tester->getDisplay());
     }
 
     public function test_init_publishes_a_launcher_that_uses_the_project_directory(): void

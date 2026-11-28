@@ -29,6 +29,7 @@ use Ship\Services\RedisService;
 use Ship\Services\ReverbService;
 use Ship\Services\RustFsService;
 use Ship\Services\SeaweedFsService;
+use Ship\Services\SeleniumService;
 use Ship\Services\ServiceRegistry;
 use Ship\Services\SiloService;
 use Ship\Services\SqlServerService;
@@ -116,6 +117,7 @@ final class ServiceRegistryTest extends TestCase
         yield 'TypesenseService' => [TypesenseService::class];
         yield 'MailpitService' => [MailpitService::class];
         yield 'DuskService' => [DuskService::class];
+        yield 'SeleniumService' => [SeleniumService::class];
         yield 'PlaywrightService' => [PlaywrightService::class];
         yield 'CypressService' => [CypressService::class];
         yield 'NodeService' => [NodeService::class];
@@ -140,6 +142,6 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(27, ServiceRegistry::defaults());
+        self::assertCount(28, ServiceRegistry::defaults());
     }
 }

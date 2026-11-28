@@ -20,6 +20,7 @@ use Ship\Node\PackageManagerVersions;
 use Ship\Services\OctaneSwooleService;
 use Ship\Services\ReverbService;
 use Ship\Services\ServiceRegistry;
+use Ship\Support\ComposerPackages;
 use Ship\Support\PhpSecurityFloor;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -373,6 +374,7 @@ final class InitCommand extends Command
             $ui->code(implode("\n", $octaneSetup));
         }
         $needsReverbSetup = $this->warnAboutReverbSetupIfNeeded($ui, $selected);
+        $this->showDuskSetupIfSelected($ui, $selected['testing'] ?? null);
         if ($launcherCreated) {
             $ui->info('Created ship.php. Run commands with `php ship.php <command>`.');
         }
@@ -819,6 +821,30 @@ final class InitCommand extends Command
         }
 
         return true;
+    }
+
+    private function showDuskSetupIfSelected(Ui $ui, ?string $testing): void
+    {
+        if ($testing !== 'dusk' || !(new LaravelAdapter())->detect($this->projectRoot)) {
+            return;
+        }
+
+        $commands = [];
+        if (!is_dir($this->projectRoot . '/vendor/laravel/dusk')) {
+            $commands[] = ComposerPackages::has($this->projectRoot, 'laravel/dusk')
+                ? 'php ship.php run composer install'
+                : 'php ship.php run composer require --dev laravel/dusk';
+        }
+        if (!is_file($this->projectRoot . '/tests/DuskTestCase.php')) {
+            $commands[] = 'php ship.php run php artisan dusk:install';
+        }
+        if ($commands !== []) {
+            $ui->warning('Set up Laravel Dusk before running browser tests.');
+            $ui->code(implode("\n", $commands));
+        }
+
+        $ui->info('In tests/DuskTestCase.php, use DUSK_DRIVER_URL in driver() and skip starting ChromeDriver in prepare() when that variable is set.');
+        $ui->info('After starting the stack with `php ship.php up`, run `php ship.php artisan dusk`.');
     }
 
     /**

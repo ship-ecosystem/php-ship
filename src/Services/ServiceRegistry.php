@@ -89,6 +89,7 @@ final class ServiceRegistry
             new TypesenseService(),
             new MailpitService(),
             new DuskService(),
+            new SeleniumService(),
             new PlaywrightService(),
             new CypressService(),
             new NodeService(),

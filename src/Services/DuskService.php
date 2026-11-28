@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace Ship\Services;
 
-use Ship\Contracts\NeedsAppUrl;
-use Ship\Contracts\ServiceDefinition;
-use Ship\Contracts\ShipEnvironment;
-
-final class DuskService implements ServiceDefinition, NeedsAppUrl
+final class DuskService extends SeleniumService
 {
     public function key(): string
     {
@@ -20,43 +16,12 @@ final class DuskService implements ServiceDefinition, NeedsAppUrl
         return 'Dusk (Selenium/Chromium)';
     }
 
-    public function group(): string
-    {
-        return 'testing';
-    }
-
-    // Only one browser testing driver makes sense per project, so $instanceName is unused.
-
-    public function composeFragment(ShipEnvironment $environment, ?string $instanceName = null): array
-    {
-        // Dev/test tooling: an empty fragment keeps Selenium out of production (see
-        // ComposeFileBuilder::applyService()).
-        if (!$environment->isDevelopment()) {
-            return [];
-        }
-
-        return [
-            'selenium' => [
-                // Pinned to an exact version: a Chrome upgrade can change test behaviour, so
-                // bump it deliberately.
-                'image' => 'selenium/standalone-chromium:4.53.0-20261120',
-                'shm_size' => '2gb',
-            ],
-        ];
-    }
-
     public function environmentVariables(?string $instanceName = null): array
     {
         return [
-            // APP_URL comes from appUrlVariables().
-            'DUSK_DRIVER_URL' => 'http://selenium:4444/wd/hub',
-            'SELENIUM_REMOTE_URL' => 'http://selenium:4444/wd/hub',
+            'DUSK_DRIVER_URL' => self::REMOTE_URL,
+            ...parent::environmentVariables($instanceName),
         ];
-    }
-
-    public function removes(): array
-    {
-        return [];
     }
 
     /**

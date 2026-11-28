@@ -151,11 +151,16 @@ final class ComposeFileBuilder
         ];
 
         // After the app's own environment, so Dusk's APP_URL wins over appEnv (see NeedsAppUrl).
-        $appUrl = isset($compose['services'][$webserverServiceName])
-            ? "http://{$webserverServiceName}"
-            : "http://{$appServiceName}:8000";
+        $appUrlVariables = $this->appUrlVariables($config, $environment);
+        $hasWebserver = isset($compose['services'][$webserverServiceName]);
+        $httpServiceName = $hasWebserver ? $webserverServiceName : $appServiceName;
+        // Chromium preloads HSTS for .app, including the bare Docker hostname "app".
+        $seleniumAlias = $httpServiceName === 'app' && in_array($appUrlVariables['app'] ?? null, ['APP_URL', 'SELENIUM_BASE_URL'], true)
+            ? 'app.ship.test'
+            : null;
+        $appUrl = 'http://' . ($seleniumAlias ?? $httpServiceName) . ($hasWebserver ? '' : ':8000');
 
-        foreach ($this->appUrlVariables($config, $environment) as $target => $variable) {
+        foreach ($appUrlVariables as $target => $variable) {
             $target = $target === 'app' ? $appServiceName : ($serviceNames[$target] ?? $target);
             $compose['services'][$target]['environment'] = [
                 ...$compose['services'][$target]['environment'] ?? [],
@@ -204,6 +209,12 @@ final class ComposeFileBuilder
                 $networks = $compose['services'][$entry['service']]['networks'] ?? [];
                 $compose['services'][$entry['service']]['networks'] = [...$networks, ...array_values(array_diff($externalKeys, $networks))];
             }
+        }
+
+        if ($seleniumAlias !== null) {
+            $networks = array_fill_keys($compose['services'][$httpServiceName]['networks'], null);
+            $networks['ship'] = ['aliases' => [$seleniumAlias]];
+            $compose['services'][$httpServiceName]['networks'] = $networks;
         }
 
         // Tells the `docker compose exec` commands (see ComposeCommand::execPrefix()) what this

@@ -12,6 +12,7 @@ use Ship\Services\CypressService;
 use Ship\Services\DuskService;
 use Ship\Services\OctaneFrankenPhpService;
 use Ship\Services\PlaywrightService;
+use Ship\Services\SeleniumService;
 use Ship\Services\ServiceRegistry;
 use Symfony\Component\Yaml\Yaml;
 
@@ -28,7 +29,7 @@ final class BrowserTestingAppUrlTest extends TestCase
      */
     private function build(array $services, ShipEnvironment $environment = ShipEnvironment::Development, array $serviceNames = [], bool $mutagenSync = false): array
     {
-        $registry = new ServiceRegistry([new DuskService(), new PlaywrightService(), new CypressService(), new OctaneFrankenPhpService()]);
+        $registry = new ServiceRegistry([new DuskService(), new SeleniumService(), new PlaywrightService(), new CypressService(), new OctaneFrankenPhpService()]);
         $config = new ShipConfig(phpVersion: '8.4', services: $services, serviceNames: $serviceNames);
 
         return Yaml::parse((new ComposeFileBuilder($registry))->build($config, $environment, mutagenSync: $mutagenSync));
@@ -69,17 +70,33 @@ final class BrowserTestingAppUrlTest extends TestCase
 
     public function test_nothing_is_injected_in_production(): void
     {
-        foreach (['dusk' => 'selenium', 'playwright' => 'playwright', 'cypress' => 'cypress'] as $driver => $container) {
+        foreach (['dusk' => 'selenium', 'selenium' => 'selenium', 'playwright' => 'playwright', 'cypress' => 'cypress'] as $driver => $container) {
             $services = $this->build(['testing' => $driver], ShipEnvironment::Production)['services'];
 
             self::assertArrayNotHasKey($container, $services);
             self::assertArrayNotHasKey('APP_URL', $services['app']['environment']);
             self::assertArrayNotHasKey('DUSK_DRIVER_URL', $services['app']['environment']);
             self::assertArrayNotHasKey('SELENIUM_REMOTE_URL', $services['app']['environment']);
+            self::assertArrayNotHasKey('SELENIUM_BASE_URL', $services['app']['environment']);
             self::assertArrayNotHasKey('PLAYWRIGHT_BASE_URL', $services['app']['environment']);
             self::assertArrayNotHasKey('PW_TEST_CONNECT_WS_ENDPOINT', $services['app']['environment']);
             self::assertArrayNotHasKey('CYPRESS_INSTALL_BINARY', $services['app']['environment']);
         }
+    }
+
+    public function test_standalone_selenium_gives_plain_projects_webdriver_and_app_urls(): void
+    {
+        $services = $this->build(['testing' => 'selenium'], serviceNames: ['selenium' => 'client-grid'])['services'];
+
+        self::assertArrayHasKey('client-grid', $services);
+        self::assertSame('http://client-grid:4444/wd/hub', $services['app']['environment']['SELENIUM_REMOTE_URL']);
+        self::assertSame('http://webserver', $services['app']['environment']['SELENIUM_BASE_URL']);
+        self::assertArrayNotHasKey('APP_URL', $services['app']['environment']);
+        self::assertArrayNotHasKey('DUSK_DRIVER_URL', $services['app']['environment']);
+
+        $services = $this->build(['testing' => 'selenium', 'runtime' => 'octane-frankenphp'])['services'];
+        self::assertSame('http://app.ship.test:8000', $services['app']['environment']['SELENIUM_BASE_URL']);
+        self::assertSame(['ship' => ['aliases' => ['app.ship.test']]], $services['app']['networks']);
     }
 
     /**
