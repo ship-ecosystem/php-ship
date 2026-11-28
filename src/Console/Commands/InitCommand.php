@@ -10,9 +10,11 @@ use Ship\Console\Ui;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\RequiresPhpExtensions;
 use Ship\Contracts\ShipEnvironment;
+use Ship\Docker\ComposeFileBuilder;
 use Ship\Docker\DockerignoreGuard;
 use Ship\Docker\EnvFile;
 use Ship\Docker\PhpExtensions;
+use Ship\Docker\PortPublishing;
 use Ship\Docker\ProjectEnv;
 use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
@@ -31,6 +33,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
+/** @phpstan-import-type Port from PortPublishing */
 #[AsCommand(name: 'init', description: 'Select services and publish the launcher and Docker files')]
 final class InitCommand extends Command
 {
@@ -295,6 +298,16 @@ final class InitCommand extends Command
                 $packageManager->hasPackageJson,
                 fn (array $answers, mixed $previous): string => $this->askPackageManager($ui, $packageManager, is_string($previous) ? $previous : null),
                 name: 'packageManager',
+            )
+            ->addIf(
+                $input->isInteractive() || $existing === null,
+                fn (array $answers, mixed $previous): array => $this->promptForPorts($ui, self::configFromAnswers($answers, $existing), $existing, ShipEnvironment::Development, $previous),
+                name: 'developmentPorts',
+            )
+            ->addIf(
+                $input->isInteractive() || $existing === null,
+                fn (array $answers, mixed $previous): array => $this->promptForPorts($ui, self::configFromAnswers($answers, $existing), $existing, ShipEnvironment::Production, $previous),
+                name: 'productionPorts',
             );
 
         // The terminal's own screen comes back however the questions end, before an error is
@@ -309,49 +322,19 @@ final class InitCommand extends Command
             $ui->intro('Ship setup');
         }
 
-        $selected = self::selectedServices($answers);
+        $config = self::configFromAnswers($answers, $existing);
+        $selected = $config->services;
+        $additionalServices = $config->additionalServices;
         $summary = [];
         foreach ($selected as $group => $key) {
             $summary[] = [$this->groups()[$group][0], $offered[$group][$key]];
         }
-        /** @var list<array{group: string, service: string, name: string}> $additionalServices */
-        $additionalServices = is_array($answers['additionalServices'] ?? null) ? $answers['additionalServices'] : ($existing->additionalServices ?? []);
-        $siloImage = is_string($answers['siloImage'] ?? null) ? $answers['siloImage'] : ($existing->siloImage ?? ShipConfig::SILO_IMAGE_STANDARD);
-        $phpVersion = trim((string) $answers['php']);
-        $nodeVersion = trim((string) $answers['node']);
         $chosenPackageManager = is_string($answers['packageManager'] ?? null) ? $answers['packageManager'] : null;
-        /** @var list<string> $phpExtensions */
-        $phpExtensions = is_array($answers['phpExtensions'] ?? null) ? $answers['phpExtensions'] : ($existing->phpExtensions ?? []);
-        /** @var list<string> $networks */
-        $networks = is_array($answers['externalNetworks'] ?? null) ? $answers['externalNetworks'] : [];
-        /** @var array{commands: array<string, string>, http: array<string, array{port: int, role: string, health: ?string, urlSetting: ?string}>, healthchecks: array<string, string>} $processes */
-        $processes = $answers['processes'];
-        /** @var array<string, string> $serviceNames */
-        $serviceNames = $answers['serviceNames'];
 
         if ($chosenPackageManager !== null) {
-            $this->recordPackageManager($ui, $packageManager, $chosenPackageManager, $nodeVersion);
+            $this->recordPackageManager($ui, $packageManager, $chosenPackageManager, $config->nodeVersion);
         }
 
-        $config = new ShipConfig(
-            phpVersion: $phpVersion,
-            services: $selected,
-            extensions: $existing->extensions ?? [],
-            nodeVersion: $nodeVersion,
-            additionalServices: $additionalServices,
-            serviceNames: $serviceNames,
-            externalNetwork: $networks[0] ?? null,
-            externalNetworks: $networks,
-            phpExtensions: $phpExtensions,
-            publishPorts: $existing->publishPorts ?? false,
-            deployCommands: $existing->deployCommands ?? [],
-            processes: $processes['commands'],
-            hostUser: $existing->hostUser ?? false,
-            name: trim((string) $answers['name']),
-            siloImage: $siloImage,
-            processHttp: $processes['http'],
-            processHealthchecks: $processes['healthchecks'],
-        );
         [$legacyBackedUp, $launcherCreated] = $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): array {
             $config->toFile($this->projectRoot . '/ship.json');
             $this->publishStubs($selected, $additionalServices, $config->serviceNames['app'] ?? 'app');
@@ -373,19 +356,32 @@ final class InitCommand extends Command
         }
         $ui->table(['Service', 'Choice'], [
             ...($summary === [] ? [['Services', 'None']] : $summary),
-            ...($processes['commands'] === [] ? [] : [['Processes', implode(', ', array_keys($processes['commands']))]]),
-            ...($networks === [] ? [] : [['External networks', implode(', ', $networks)]]),
-            ...($serviceNames === [] ? [] : [['Compose service names', self::formatServiceNames($serviceNames)]]),
+            ...($config->processes === [] ? [] : [['Processes', implode(', ', array_keys($config->processes))]]),
+            ...($config->externalNetworks === [] ? [] : [['External networks', implode(', ', $config->externalNetworks)]]),
+            ...($config->serviceNames === [] ? [] : [['Compose service names', self::formatServiceNames($config->serviceNames)]]),
             // What the image installs beyond its own: the packages' declared needs and ship.json's.
-            ...(($extensions = array_values(array_unique([...PhpExtensions::missingFromComposer($this->projectRoot, withDev: false), ...$this->serviceExtensions($selected, $additionalServices), ...$phpExtensions]))) === []
+            ...(($extensions = array_values(array_unique([...PhpExtensions::missingFromComposer($this->projectRoot, withDev: false), ...$this->serviceExtensions($selected, $additionalServices), ...$config->phpExtensions]))) === []
                 ? []
                 : [['PHP extensions', implode(', ', $extensions)]]),
-            ['PHP', $phpVersion],
-            ['Node.js', $nodeVersion . ($chosenPackageManager !== null ? ', ' . self::PACKAGE_MANAGERS[$chosenPackageManager] : '')],
+            ['PHP', $config->phpVersion],
+            ['Node.js', $config->nodeVersion . ($chosenPackageManager !== null ? ', ' . self::PACKAGE_MANAGERS[$chosenPackageManager] : '')],
         ]);
 
+        if ($config->portPublishing !== null) {
+            $builder = new ComposeFileBuilder($this->registry);
+            $rows = [];
+            foreach (ShipEnvironment::cases() as $environment) {
+                $options = $this->portOptions($builder->availablePorts($config, $environment), $environment);
+                $published = array_intersect_key($options, array_fill_keys($config->portPublishing[$environment->value], true));
+                foreach ($published === [] ? ['None'] : $published as $label) {
+                    $rows[] = [ucfirst($environment->value), $label];
+                }
+            }
+            $ui->table(['Environment', 'Published host → container ports'], $rows);
+        }
+
         $this->updateEnvFiles($ui, $config);
-        $this->warnAboutViteDevServerConfigIfNeeded($ui);
+        $this->warnAboutViteDevServerConfigIfNeeded($ui, $config);
         $runtime = isset($selected['runtime']) && $this->registry->has($selected['runtime'])
             ? $this->registry->get($selected['runtime'])
             : null;
@@ -412,6 +408,138 @@ final class InitCommand extends Command
             : "Wrote ship.json and docker/ship/. Run `{$up}` to build and start it.");
 
         return Command::SUCCESS;
+    }
+
+    /** @param array<mixed> $answers */
+    private static function configFromAnswers(array $answers, ?ShipConfig $existing): ShipConfig
+    {
+        /** @var array{commands: array<string, string>, http: array<string, array{port: int, role: string, health: ?string, urlSetting: ?string}>, healthchecks: array<string, string>} $processes */
+        $processes = $answers['processes'];
+        /** @var list<string> $networks */
+        $networks = $answers['externalNetworks'];
+        /** @var array<string, string> $serviceNames */
+        $serviceNames = $answers['serviceNames'];
+        /** @var list<string> $phpExtensions */
+        $phpExtensions = $answers['phpExtensions'] ?? $existing->phpExtensions ?? [];
+        /** @var ?array{development: list<string>, production: list<string>} $publishing */
+        $publishing = isset($answers['developmentPorts'], $answers['productionPorts'])
+            ? ['development' => $answers['developmentPorts'], 'production' => $answers['productionPorts']]
+            : $existing?->portPublishing;
+
+        return new ShipConfig(
+            phpVersion: trim((string) $answers['php']),
+            services: self::selectedServices($answers),
+            extensions: $existing->extensions ?? [],
+            nodeVersion: trim((string) $answers['node']),
+            additionalServices: ShipConfig::filterAdditionalServices($answers['additionalServices'] ?? $existing?->additionalServices),
+            serviceNames: $serviceNames,
+            externalNetwork: $networks[0] ?? null,
+            externalNetworks: $networks,
+            phpExtensions: $phpExtensions,
+            publishPorts: $existing->publishPorts ?? false,
+            deployCommands: $existing->deployCommands ?? [],
+            processes: $processes['commands'],
+            hostUser: $existing->hostUser ?? false,
+            name: trim((string) $answers['name']),
+            siloImage: is_string($answers['siloImage'] ?? null) ? $answers['siloImage'] : ($existing->siloImage ?? ShipConfig::SILO_IMAGE_STANDARD),
+            processHttp: $processes['http'],
+            processHealthchecks: $processes['healthchecks'],
+            portPublishing: $publishing,
+        );
+    }
+
+    /** @return list<string> */
+    private function promptForPorts(Ui $ui, ShipConfig $config, ?ShipConfig $existing, ShipEnvironment $environment, mixed $previous): array
+    {
+        $builder = new ComposeFileBuilder($this->registry);
+        $available = $builder->availablePorts($config, $environment);
+        $options = $this->portOptions($available, $environment);
+        if ($options === []) {
+            return [];
+        }
+
+        $site = array_keys(array_filter($available, static fn (array $port): bool => $port['variable'] === 'APP_PORT'));
+        $defaults = is_array($previous) ? array_filter($previous, is_string(...))
+            : $this->initialPortSelection($builder, $config, $existing, $environment, $site);
+
+        $hint = $environment->isDevelopment()
+            ? 'Selected ports bind to localhost. Unticked ports stay on the Docker network.'
+            : 'Published ports can be reached from outside the server. Leave private ports unticked and restrict access to any you publish.';
+        if (!$ui->rich) {
+            $ui->info($hint);
+        }
+
+        return $ui->multiselect(
+            $environment->isDevelopment() ? 'Publish ports in development' : 'Publish ports in production',
+            $options,
+            array_values(array_intersect($defaults, array_keys($options))),
+            $hint,
+        );
+    }
+
+    /**
+     * @param array<string, Port> $available
+     * @return array<string, string>
+     */
+    private function portOptions(array $available, ShipEnvironment $environment): array
+    {
+        $path = $this->projectRoot . ($environment->isDevelopment() ? '/.env' : '/.env.production');
+        $settings = EnvFile::parse($environment->isDevelopment() && !is_file($path) ? $this->projectRoot . '/.env.example' : $path);
+        $options = [];
+        foreach ($available as $id => $port) {
+            $configured = $settings[$port['variable'] ?? ''] ?? '';
+            $host = ctype_digit($configured) ? $configured : $port['host'];
+            $target = $port['targetVariable'] !== null && ctype_digit($settings[$port['targetVariable']] ?? '')
+                ? $settings[$port['targetVariable']] : $port['target'];
+            $protocol = strtoupper($port['protocol']);
+            $variable = $port['variable'] === null ? '' : " ({$port['variable']})";
+            $options[$id] = "{$port['service']}  " . ($host === '' ? 'auto' : $host) . " → {$target}/{$protocol}{$variable}";
+        }
+
+        return $options;
+    }
+
+    /**
+     * @param list<string> $site
+     * @return list<string>
+     */
+    private function initialPortSelection(ComposeFileBuilder $builder, ShipConfig $config, ?ShipConfig $existing, ShipEnvironment $environment, array $site): array
+    {
+        $fresh = $environment->isDevelopment() ? $site : [];
+        if ($existing === null) {
+            return $fresh;
+        }
+
+        try {
+            $oldPorts = $builder->availablePorts($existing, $environment);
+        } catch (\InvalidArgumentException | \OutOfBoundsException) {
+            // Existing services may be invalid or unavailable while init is repairing them.
+            $oldPorts = [];
+        }
+
+        if ($existing->portPublishing !== null) {
+            $selected = $existing->portPublishing[$environment->value];
+        } elseif ($environment->isDevelopment() || $existing->publishPorts) {
+            if ($oldPorts === []) {
+                return $fresh;
+            }
+            $selected = array_keys(array_filter($oldPorts, static fn (array $port): bool => $port['legacy']));
+        } else {
+            $selected = [];
+        }
+
+        // Preserve a checked port if the user renamed its service earlier in the form.
+        $oldNames = array_flip($existing->serviceNames);
+
+        return array_values(array_unique(array_map(static function (string $id) use ($config, $oldNames, $oldPorts, $site): string {
+            if (isset($site[0]) && ($oldPorts[$id]['variable'] ?? null) === 'APP_PORT') {
+                return $site[0];
+            }
+            [$service, $port] = explode(':', $id, 2);
+            $original = $oldNames[$service] ?? $service;
+
+            return ($config->serviceNames[$original] ?? $original) . ':' . $port;
+        }, $selected)));
     }
 
     /**
@@ -795,13 +923,16 @@ final class InitCommand extends Command
     }
 
     /**
-     * ship publishes Vite's dev server port but doesn't edit an existing vite.config.js. Warns only
-     * when the project uses Vite and the config doesn't already look handled.
+     * Explain what the Vite dev server needs to be reachable from the host browser.
      */
-    private function warnAboutViteDevServerConfigIfNeeded(Ui $ui): void
+    private function warnAboutViteDevServerConfigIfNeeded(Ui $ui, ShipConfig $config): void
     {
         if (!$this->projectUsesVite()) {
             return;
+        }
+
+        if ($config->portPublishing !== null && !in_array(($config->serviceNames['app'] ?? 'app') . ':5173', $config->portPublishing['development'], true)) {
+            $ui->info('To use Vite’s dev server from your browser, select the VITE_PORT mapping under “Publish ports in development”.');
         }
 
         $configPath = $this->findViteConfigFile();

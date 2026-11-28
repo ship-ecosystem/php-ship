@@ -96,6 +96,7 @@ final class SqlServerService implements ServiceDefinition, ProvidesDatabaseShell
 
         return [
             $name => [
+                'expose' => [1433],
                 'image' => 'mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04',
                 // Microsoft publishes amd64 only. Explicit, so ARM machines (Apple Silicon) run it
                 // under emulation instead of failing to find a matching image.

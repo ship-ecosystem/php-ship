@@ -212,7 +212,11 @@ Copy any customizations you need from that backup and update paths in
   rest, comma-separated, starting from what ship.json lists;
 - the **external networks** a reverse proxy shares with the app,
   comma-separated (the hint lists the ones on this machine);
-- the PHP and Node.js versions and the JavaScript package manager,
+- the PHP and Node.js versions and the JavaScript package manager;
+- which **host ports** to publish in development and production. Each checklist
+  shows the service, the host port, and the container port. A new project starts
+  with only the app's HTTP port selected in development and no ports selected in
+  production.
 
 and ends with a summary. Each env file gets a table with its current values.
 The **Description** column names the framework or selected service that uses
@@ -768,14 +772,20 @@ plain, readable JSON document:
 - `siloImage` — `"standard"` (the default, omitted) or `"distroless"`: which
   image the Silo storage service runs. `php ship init` asks when Silo is
   selected — see [Silo on older CPUs](#silo-on-older-cpus).
-- `publishPorts` — defaults to `false`, so production publishes nothing to
-  the host. A reverse proxy (Caddy, Traefik, ...) can reach the HTTP service
-  when joined to the project's `ship` Docker network, or through
-  `externalNetwork`, which every HTTP-serving service joins.
-  Set `publishPorts` to
-  `true` only when you intend to expose the generated host ports; they may
-  bypass host firewalls and a proxy's TLS and headers. Production only —
-  development always publishes what it needs.
+- `portPublishing` selects individual host mappings for `development` and
+  `production`. Each entry uses the generated Compose service name and its
+  default container port, even when an environment variable changes the host
+  port. TCP is implicit. Append `/udp` or `/sctp` for those protocols.
+  An empty list publishes no ports in that environment.
+  ```json
+  "portPublishing": {
+    "development": ["webserver:80", "postgres:5432"],
+    "production": []
+  }
+  ```
+  The earlier `publishPorts` boolean still works on projects without
+  `portPublishing`. An interactive `php ship init` starts with their current
+  generated mappings selected and saves the resulting lists.
 - `deployCommands` — shell commands meant to run exactly once per deploy,
   **before** the app services start:
   ```json
@@ -872,8 +882,8 @@ plain, readable JSON document:
   the setting holding its public address) are optional. Such a process is
   listed in `release.json`'s `http[]`, so a deployment tool routes to it; it's
   attached to `externalNetwork` like the site; its healthcheck asks it over
-  HTTP (its `health` path, or any answer at all without one); and with
-  `publishPorts` its port is published at `${<NAME>_PORT:-<port>}`
+  HTTP (its `health` path, or any answer at all without one). Selecting the
+  port for production publishes it at `${<NAME>_PORT:-<port>}`
   (`REVERB_PORT` here). Use this rather than the built-in Reverb service when
   the app reads Reverb's public address at runtime instead of from
   `VITE_REVERB_HOST` — see [Reverb: a service or a process?](#reverb-a-service-or-a-process).
@@ -905,8 +915,9 @@ into `docker/ship/garage/`, so add that one by re-running `php ship init`.
 
 Re-running `php ship init` works for every service. It asks about each group
 again, but every prompt defaults to whatever's already selected, so press
-Enter to keep it. Settings such as `publishPorts`, `deployCommands`, `hostUser`
-and `extensions` carry over from the existing `ship.json`.
+Enter to keep it. Existing port selections are checked in their respective
+environment lists. Settings such as `deployCommands`, `hostUser` and
+`extensions` carry over from the existing `ship.json`.
 
 It also republishes the stub files in `docker/ship/`, **overwriting them**. If
 you edited any by hand (the Dockerfile, the nginx config, the dev
@@ -1280,12 +1291,11 @@ docker compose up -d
 
 The release's own `README.md` lists these steps for that exact release.
 
-With the default `publishPorts: false`, this starts the services without a
-public HTTP endpoint. Put a TLS reverse proxy on a network named by
+Production publishes no host ports by default. Put a TLS reverse proxy on a network named by
 `externalNetwork` (every HTTP-serving service joins it; `release.json`'s
-`http` says which, and on which port), or set `publishPorts: true` in
-`ship.json` before creating the release if your deployment intentionally
-uses host ports.
+`http` lists the services and ports). For a proxy connecting via the host,
+select the app's port under **Publish ports in production** before creating
+the release.
 
 Transfer the release folder to your server with `scp`, a CI artifact upload,
 or your deployment tooling, then run the commands listed in the release's
@@ -1320,15 +1330,14 @@ same way it would in front of any other containerized app —
 
 - a load balancer or reverse proxy you already run (an ALB/NLB, Cloudflare,
   a Caddy/Traefik/another nginx instance) forwarding plain HTTP to
-  `webserver` after you explicitly enable `publishPorts`, or
+  `webserver` after you select its port for production, or
 - a sidecar you add yourself via
   [`docker-compose.override.yml`](#customizing-the-stack) — for example a
   `caddy` or `traefik` service in front of `webserver`, with your certs
   mounted in.
 
-Serving real traffic over the bare `${APP_PORT:-80}:80` mapping with
-`publishPorts: true` and nothing in front of it means serving it over plain
-HTTP. Put a TLS-terminating layer in front before that port reaches the
+The `${APP_PORT:-80}:80` mapping serves plain HTTP. Put a TLS-terminating
+layer in front before that port reaches the
 public internet.
 
 ## Backing up data volumes
@@ -1359,11 +1368,9 @@ rather than relying on the named volume alone.
 
 ## Frontend dev server (Vite HMR)
 
-`php ship npm run dev` runs Vite's dev server inside the `app` container. Its
-port (`${VITE_PORT:-5173}` by default) is published to the host
-automatically in development, so the browser can reach it — but Vite itself
-needs to know to bind somewhere reachable from outside the container, and to
-tell the browser the right address to connect back to for the HMR
+`php ship npm run dev` runs Vite's dev server inside the `app` container.
+Select the `VITE_PORT` mapping under **Publish ports in development**.
+Vite also needs a container-wide listener and a host address for the HMR
 WebSocket. Add this to your `vite.config.js` (this is Laravel's own
 documented fix for running Vite inside Sail/WSL2 — same underlying problem):
 
@@ -1534,8 +1541,12 @@ volume and the default network alias are keyed off it. Set `name` in
 checked out; `php ship release` requires it, since it names the release and
 the volumes on the server.
 
-Every published port has an env var override, read at `php ship up` time from
-your shell or a `.env` file in the project root:
+Rerun `php ship init` to change which ports Ship publishes to the host. The
+checklists cover generated services, including named instances. Compose
+overrides can define additional mappings independently.
+
+Ship reads host port overrides from `.env` in development and `.env.production`
+for releases. The checklist shows the variable for each mapping.
 
 | Port | Variable | Default |
 |---|---|---|
@@ -1543,8 +1554,9 @@ your shell or a `.env` file in the project root:
 | Vite dev server | `VITE_PORT` | `5173` |
 | Reverb | `REVERB_PORT` | `8080` |
 | Centrifugo (and its admin UI) | `CENTRIFUGO_PORT` | `8001` |
-| RabbitMQ management UI | `RABBITMQ_MANAGEMENT_PORT` | `15672` |
+| RabbitMQ management UI (development) | `RABBITMQ_MANAGEMENT_PORT` | `15672` |
 | Mailpit web UI | `MAILPIT_WEB_PORT` | `8025` |
+| PostgreSQL | `POSTGRES_HOST_PORT_5432` | `5432` |
 
 If a default is already taken — by another `ship` project, or an unrelated
 container — override it for one invocation:
@@ -1553,11 +1565,19 @@ container — override it for one invocation:
 APP_PORT=8081 VITE_PORT=5174 REVERB_PORT=8082 php ship up
 ```
 
-Every one of these binds to `127.0.0.1` in development, not every
-interface — reachable from your own machine, not from another device on
-the same network or the internet. Production publishes no ports by default;
-set `publishPorts: true` to enable its host mappings (see
-[Configuration](#configuration-shipjson)).
+For a local PostgreSQL client, tick `postgres:5432` in the development
+checklist and connect to `127.0.0.1:5432`. Set
+`POSTGRES_HOST_PORT_5432=15432` to use port `15432` on your machine.
+The app continues to use the database's internal Docker address and port.
+Ports without a dedicated setting use `<SERVICE>_HOST_PORT_<CONTAINER_PORT>`,
+with uppercase letters and underscores in the service name.
+Set distinct host ports when publishing multiple instances of the same service.
+
+Development mappings bind to `127.0.0.1`. Production mappings can be reachable
+from outside the host. Leave private services unticked and restrict access to
+any mappings you enable, especially for services without authentication.
+Services on the same Docker network can still communicate when their ports
+are private. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
 
 ## Customizing the stack
 

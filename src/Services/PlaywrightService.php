@@ -45,6 +45,7 @@ final class PlaywrightService implements ServiceDefinition, NeedsAppUrl
             // The image ships the browsers, not the playwright package; its version below is read
             // from this tag, so a version bump here moves both.
             'image' => 'mcr.microsoft.com/playwright:v1.65.1-noble',
+            'expose' => [3000],
             'user' => 'pwuser',
             'working_dir' => '/home/pwuser',
             // Reaps the browsers' child processes, which the server doesn't do itself.

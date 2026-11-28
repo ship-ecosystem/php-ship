@@ -36,6 +36,7 @@ final class ValkeyService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [6379],
                 'image' => 'valkey/valkey:9.2.0-alpine',
                 // Persisted, with RDB saves on, in both environments, as with Redis: losing every
                 // session on a redeploy logs out every user.

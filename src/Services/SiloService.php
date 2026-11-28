@@ -59,6 +59,7 @@ final class SiloService implements ServiceDefinition, ConfigAwareService
 
         return [
             $name => [
+                'expose' => [9000],
                 // One literal for both variants, so Renovate bumps them together.
                 'image' => 'pgsty/silo:RELEASE.2026-11-12T00-00-00Z' . $this->imageTagSuffix(),
                 'command' => ['server', '/data', '--console-address', ':9001'],

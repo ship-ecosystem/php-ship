@@ -32,6 +32,7 @@ final class RedisService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [6379],
                 'image' => 'redis:8.10.3-alpine3.23',
                 // Persisted, with RDB saves on, in both environments: losing every session on a
                 // redeploy logs out every user.

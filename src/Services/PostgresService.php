@@ -35,6 +35,7 @@ final class PostgresService implements ServiceDefinition, ProvidesDatabaseShell
 
         return [
             $name => [
+                'expose' => [5432],
                 ...ServiceImage::patched('postgres:18.7-alpine', 'apk upgrade --no-cache'),
                 'environment' => [
                     'POSTGRES_DB' => "\${{$prefix}DB_DATABASE:-app}",

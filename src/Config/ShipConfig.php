@@ -29,6 +29,8 @@ final class ShipConfig
      */
     public const NETWORK_NAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.-]*$/';
 
+    private const PORT_REFERENCE_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9_.-]*:([1-9][0-9]{0,4})(?:\/(?:udp|sctp))?$/D';
+
     public const SILO_IMAGE_STANDARD = 'standard';
     public const SILO_IMAGE_DISTROLESS = 'distroless';
     public const SILO_IMAGES = [self::SILO_IMAGE_STANDARD, self::SILO_IMAGE_DISTROLESS];
@@ -58,9 +60,7 @@ final class ShipConfig
      *        Given only $externalNetwork, it's that one.
      * @param list<string> $phpExtensions extra PHP extensions to install beyond the fixed set (see
      *        stubs/docker/php/Dockerfile), passed to mlocati/docker-php-extension-installer.
-     * @param bool $publishPorts true publishes production HTTP ports to the host. The default keeps
-     *        them private for a reverse proxy on the project's network: a Docker-published port
-     *        bypasses host firewalls. Development always publishes its ports.
+     * @param bool $publishPorts legacy production publishing switch, used without $portPublishing.
      * @param list<string> $deployCommands shell commands run once per deploy (migrations, one-off
      *        setup), written by `ship release` into deploy-commands.sh. Not the same as
      *        FrameworkAdapter::releaseCommands(), which run at every container boot. Production only.
@@ -85,6 +85,8 @@ final class ShipConfig
      *        health check: a shell command run in the process's container that exits 0 while it
      *        works (`{"command": "...", "healthcheck": "php artisan horizon:status"}`). It replaces
      *        the default check, HTTP or "stayed up".
+     * @param ?array{development: list<string>, production: list<string>} $portPublishing explicit
+     *        host port selections, using the generated Compose service name and container port.
      */
     public function __construct(
         public readonly string $phpVersion,
@@ -104,6 +106,7 @@ final class ShipConfig
         public readonly array $processHttp = [],
         public readonly array $processHealthchecks = [],
         array $externalNetworks = [],
+        public readonly ?array $portPublishing = null,
     ) {
         $this->externalNetworks = $externalNetworks !== [] ? array_values(array_unique($externalNetworks))
             : ($externalNetwork !== null ? [$externalNetwork] : []);
@@ -155,6 +158,7 @@ final class ShipConfig
          *     externalNetwork?: string|list<string>|null,
          *     phpExtensions?: list<string>,
          *     publishPorts?: bool,
+         *     portPublishing?: array{development: list<string>, production: list<string>},
          *     deployCommands?: list<string>,
          *     processes?: array<string, string|array{command: string, http?: array{port: int, role: string, health?: ?string, urlSetting?: ?string}}>,
          *     hostUser?: bool,
@@ -180,6 +184,7 @@ final class ShipConfig
             processHttp: self::processHttpEntries($data['processes'] ?? []),
             processHealthchecks: self::processHealthcheckCommands($data['processes'] ?? []),
             externalNetworks: self::networkNames($data['externalNetwork'] ?? null),
+            portPublishing: $data['portPublishing'] ?? null,
         );
     }
 
@@ -226,6 +231,9 @@ final class ShipConfig
             processHttp: self::processHttpEntries(self::validProcesses($data['processes'] ?? null)),
             processHealthchecks: self::processHealthcheckCommands(self::validProcesses($data['processes'] ?? null)),
             externalNetworks: array_values(array_filter(self::networkNames($data['externalNetwork'] ?? null), static fn (string $name): bool => preg_match(self::NETWORK_NAME_PATTERN, $name) === 1)),
+            portPublishing: array_key_exists('portPublishing', $data)
+                ? (self::portPublishing($data['portPublishing']) ?? ['development' => [], 'production' => []])
+                : null,
         );
     }
 
@@ -448,6 +456,12 @@ final class ShipConfig
             }
         }
 
+        if (array_key_exists('portPublishing', $data) && self::portPublishing($data['portPublishing']) === null) {
+            throw new RuntimeException(
+                "ship.json's \"portPublishing\" must have development and production lists of unique service:port references at {$path}.",
+            );
+        }
+
         foreach (['extensions', 'phpExtensions', 'deployCommands'] as $key) {
             self::requireStringList($data, $key, $path);
         }
@@ -533,6 +547,32 @@ final class ShipConfig
         }
     }
 
+    /** @return ?array{development: list<string>, production: list<string>} */
+    private static function portPublishing(mixed $value): ?array
+    {
+        if (!is_array($value) || count($value) !== 2) {
+            return null;
+        }
+
+        foreach (['development', 'production'] as $environment) {
+            $ports = $value[$environment] ?? null;
+            if (!is_array($ports) || !array_is_list($ports)) {
+                return null;
+            }
+
+            $seen = [];
+            foreach ($ports as $port) {
+                if (!is_string($port) || preg_match(self::PORT_REFERENCE_PATTERN, $port, $match) !== 1
+                    || (int) $match[1] > 65535 || isset($seen[$port])) {
+                    return null;
+                }
+                $seen[$port] = true;
+            }
+        }
+
+        return ['development' => $value['development'], 'production' => $value['production']];
+    }
+
     public function toFile(string $path): void
     {
         $payload = [
@@ -556,7 +596,9 @@ final class ShipConfig
         if ($this->phpExtensions !== []) {
             $payload['phpExtensions'] = $this->phpExtensions;
         }
-        if ($this->publishPorts) {
+        if ($this->portPublishing !== null) {
+            $payload['portPublishing'] = $this->portPublishing;
+        } elseif ($this->publishPorts) {
             $payload['publishPorts'] = true;
         }
         if ($this->deployCommands !== []) {

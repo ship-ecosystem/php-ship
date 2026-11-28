@@ -40,6 +40,7 @@ final class GarageService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [3900],
                 'build' => [
                     'context' => './docker/ship/garage',
                     'dockerfile' => 'Dockerfile',

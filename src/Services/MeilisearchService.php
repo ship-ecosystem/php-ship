@@ -34,6 +34,7 @@ final class MeilisearchService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [7700],
                 'image' => 'getmeili/meilisearch:v1.57.0',
                 'environment' => [
                     // A default in dev, required in production (see RequiredEnv).

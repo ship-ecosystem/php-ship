@@ -59,6 +59,7 @@ final class MongoDbService implements ServiceDefinition, ProvidesDatabaseShell, 
 
         return [
             $name => [
+                'expose' => [27017],
                 'image' => 'mongo:9.0.8',
                 'entrypoint' => [
                     'sh',

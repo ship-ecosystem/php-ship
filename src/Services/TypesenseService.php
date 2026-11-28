@@ -38,6 +38,7 @@ final class TypesenseService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [8108],
                 ...ServiceImage::patched(
                     'typesense/typesense:30.2',
                     'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*'

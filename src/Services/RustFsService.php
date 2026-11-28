@@ -42,6 +42,7 @@ final class RustFsService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [9000],
                 'image' => 'rustfs/rustfs:1.0.6',
                 'environment' => [
                     // Must match environmentVariables() below, or "app" authenticates with

@@ -35,6 +35,7 @@ class SeleniumService implements ServiceDefinition, NeedsAppUrl
 
         return [
             'selenium' => [
+                'expose' => [4444],
                 // A Chrome upgrade can change test behaviour, so bump it deliberately.
                 'image' => 'selenium/standalone-chromium:4.53.0-20261120',
                 'shm_size' => '2gb',

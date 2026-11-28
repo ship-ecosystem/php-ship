@@ -35,6 +35,7 @@ final class MariaDbService implements ServiceDefinition, ProvidesDatabaseShell
 
         return [
             $name => [
+                'expose' => [3306],
                 'image' => 'mariadb:13.0',
                 'environment' => [
                     'MARIADB_DATABASE' => "\${{$prefix}DB_DATABASE:-app}",

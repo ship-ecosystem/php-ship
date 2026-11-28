@@ -44,6 +44,7 @@ final class ElasticsearchService implements ServiceDefinition
 
         return [
             $name => [
+                'expose' => [9200],
                 ...ServiceImage::patched(
                     'docker.elastic.co/elasticsearch/elasticsearch:9.5.7',
                     'microdnf -y upgrade && microdnf clean all',

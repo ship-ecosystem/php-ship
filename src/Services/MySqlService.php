@@ -35,6 +35,7 @@ final class MySqlService implements ServiceDefinition, ProvidesDatabaseShell
 
         return [
             $name => [
+                'expose' => [3306],
                 ...ServiceImage::patched('mysql:9.7.4', "microdnf --disablerepo='mysql*' -y upgrade && microdnf clean all"),
                 'environment' => [
                     'MYSQL_DATABASE' => "\${{$prefix}DB_DATABASE:-app}",

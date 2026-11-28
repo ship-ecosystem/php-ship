@@ -57,13 +57,18 @@ final class ProjectEnv
         return $values;
     }
 
-    /** @return array<string, string> Published application ports from the selected runtime. */
+    /** @return array<string, string> Available application port defaults from the selected runtime. */
     public static function applicationPorts(ShipConfig $config, ServiceRegistry $registry, string $projectRoot): array
     {
-        $compose = (new ComposeFileBuilder($registry))->build($config, ShipEnvironment::Development, projectRoot: $projectRoot);
-        preg_match_all('/\$\{(APP_(?:HTTPS_)?PORT):-([0-9]+)\}/', $compose, $matches, PREG_SET_ORDER);
+        $available = (new ComposeFileBuilder($registry))->availablePorts($config, ShipEnvironment::Development, $projectRoot);
+        $ports = [];
+        foreach ($available as $port) {
+            if (in_array($port['variable'], ['APP_PORT', 'APP_HTTPS_PORT'], true)) {
+                $ports[$port['variable']] = $port['host'];
+            }
+        }
 
-        return array_column($matches, 2, 1);
+        return $ports;
     }
 
     /**

@@ -38,6 +38,7 @@ final class MemcachedService implements ServiceDefinition, RequiresPhpExtensions
 
         return [
             $name => [
+                'expose' => [11211],
                 'image' => 'memcached:1.6.45-alpine',
                 'healthcheck' => [
                     // The text protocol's `version` command: the server answers, not just the port.

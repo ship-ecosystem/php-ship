@@ -15,6 +15,7 @@ use Ship\Services\ServiceRegistry;
 use Ship\Support\PhpSecurityFloor;
 use Symfony\Component\Yaml\Yaml;
 
+/** @phpstan-import-type Port from PortPublishing */
 final class ComposeFileBuilder
 {
     /**
@@ -53,6 +54,54 @@ final class ComposeFileBuilder
         ?string $projectName = null,
         ?string $projectRoot = null,
     ): string {
+        $compose = $this->model($config, $environment, $mutagenSync, $hostUser, $projectName, $projectRoot);
+        $services = &$compose['services'];
+
+        if ($config->portPublishing !== null) {
+            $available = PortPublishing::available($services, $environment);
+            foreach ($services as &$service) {
+                unset($service['ports']);
+            }
+            unset($service);
+            foreach ($config->portPublishing[$environment->value] as $id) {
+                if (isset($available[$id])) {
+                    $port = $available[$id];
+                    $services[$port['service']]['ports'][] = $port['mapping'];
+                }
+            }
+        } elseif (!$environment->isDevelopment() && !$config->publishPorts) {
+            // Keep the legacy production behavior, including the shape of the generated YAML.
+            foreach (array_keys($services) as $name) {
+                if (isset($config->processes[$name])) {
+                    unset($services[$name]['ports']);
+                } else {
+                    $services[$name]['ports'] = [];
+                }
+            }
+        }
+
+        // Compose needs [] for empty ports/volumes/depends_on lists.
+        return Yaml::dump($compose, inline: 6, indent: 2, flags: Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE);
+    }
+
+    /** @return array<string, Port> */
+    public function availablePorts(ShipConfig $config, ShipEnvironment $environment, ?string $projectRoot = null): array
+    {
+        return PortPublishing::available($this->model($config, $environment, projectRoot: $projectRoot)['services'], $environment);
+    }
+
+    /**
+     * @param array{uid: int, gid: int}|null $hostUser
+     * @return array{services: array<string, array<string, mixed>>, ...}
+     */
+    private function model(
+        ShipConfig $config,
+        ShipEnvironment $environment,
+        bool $mutagenSync = false,
+        ?array $hostUser = null,
+        ?string $projectName = null,
+        ?string $projectRoot = null,
+    ): array {
         $this->projectRoot = $projectRoot;
         $serviceNames = $config->serviceNames;
 
@@ -127,13 +176,6 @@ final class ComposeFileBuilder
         // Fragment keys are already renamed (see applyService()); this fixes references to a
         // renamed service from another fragment, e.g. "webserver"'s depends_on: ["app"].
         $compose['services'] = $this->renameDependsOnReferences($compose['services'], $serviceNames);
-
-        // Production publishes nothing unless publishPorts is set -- see ShipConfig::$publishPorts.
-        if (!$config->publishPorts && !$environment->isDevelopment()) {
-            foreach ($compose['services'] as $name => $service) {
-                $compose['services'][$name]['ports'] = [];
-            }
-        }
 
         $appServiceName = $serviceNames['app'] ?? 'app';
         $webserverServiceName = $serviceNames['webserver'] ?? 'webserver';
@@ -228,9 +270,7 @@ final class ComposeFileBuilder
             $compose['volumes'] = array_fill_keys($namedVolumes, null);
         }
 
-        // Without this flag an empty PHP array dumps as `{}`, which Compose's schema rejects for
-        // ports/volumes/depends_on.
-        return Yaml::dump($compose, inline: 6, indent: 2, flags: Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE);
+        return $compose;
     }
 
     /**
@@ -506,7 +546,7 @@ final class ComposeFileBuilder
      * lets Horizon or a queue worker finish its job instead of being SIGKILLed after 10s.
      *
      * A process with an `http` block (ShipConfig::$processHttp) is checked over HTTP instead, and
-     * with publishPorts its port is published like Reverb's, at ${<NAME>_PORT:-<port>}. It joins
+     * can publish its port like Reverb's, at ${<NAME>_PORT:-<port>}. It joins
      * the external network with the other HTTP entry points (see HttpEntryPoints).
      *
      * @param array<string, array<string, mixed>> $services
@@ -561,10 +601,8 @@ final class ComposeFileBuilder
                 continue;
             }
 
-            if ($config->publishPorts) {
-                $variable = strtoupper(str_replace('-', '_', $name)) . '_PORT';
-                $services[$name]['ports'] = ["\${{$variable}:-{$http['port']}}:{$http['port']}"];
-            }
+            $variable = strtoupper(str_replace('-', '_', $name)) . '_PORT';
+            $services[$name]['ports'] = ["\${{$variable}:-{$http['port']}}:{$http['port']}"];
         }
 
         return $services;
