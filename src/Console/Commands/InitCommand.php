@@ -305,9 +305,19 @@ final class InitCommand extends Command
                 name: 'developmentPorts',
             )
             ->addIf(
+                static fn (array $answers): bool => ($answers['developmentPorts'] ?? []) !== [],
+                fn (array $answers, mixed $previous): array => $this->promptForHostPorts($ui, self::configFromAnswers($answers, $existing), ShipEnvironment::Development, $answers['developmentPorts'], $previous),
+                name: 'developmentHostPorts',
+            )
+            ->addIf(
                 $input->isInteractive() || $existing === null,
                 fn (array $answers, mixed $previous): array => $this->promptForPorts($ui, self::configFromAnswers($answers, $existing), $existing, ShipEnvironment::Production, $previous),
                 name: 'productionPorts',
+            )
+            ->addIf(
+                static fn (array $answers): bool => ($answers['productionPorts'] ?? []) !== [],
+                fn (array $answers, mixed $previous): array => $this->promptForHostPorts($ui, self::configFromAnswers($answers, $existing), ShipEnvironment::Production, $answers['productionPorts'], $previous),
+                name: 'productionHostPorts',
             );
 
         // The terminal's own screen comes back however the questions end, before an error is
@@ -323,6 +333,8 @@ final class InitCommand extends Command
         }
 
         $config = self::configFromAnswers($answers, $existing);
+        /** @var array<string, array<string, string>> $hostPorts */
+        $hostPorts = ['development' => $answers['developmentHostPorts'] ?? [], 'production' => $answers['productionHostPorts'] ?? []];
         $selected = $config->services;
         $additionalServices = $config->additionalServices;
         $summary = [];
@@ -367,20 +379,8 @@ final class InitCommand extends Command
             ['Node.js', $config->nodeVersion . ($chosenPackageManager !== null ? ', ' . self::PACKAGE_MANAGERS[$chosenPackageManager] : '')],
         ]);
 
-        if ($config->portPublishing !== null) {
-            $builder = new ComposeFileBuilder($this->registry);
-            $rows = [];
-            foreach (ShipEnvironment::cases() as $environment) {
-                $options = $this->portOptions($builder->availablePorts($config, $environment), $environment);
-                $published = array_intersect_key($options, array_fill_keys($config->portPublishing[$environment->value], true));
-                foreach ($published === [] ? ['None'] : $published as $label) {
-                    $rows[] = [ucfirst($environment->value), $label];
-                }
-            }
-            $ui->table(['Environment', 'Published host → container ports'], $rows);
-        }
-
-        $this->updateEnvFiles($ui, $config);
+        $this->showPublishedPorts($ui, $config, $hostPorts);
+        $this->updateEnvFiles($ui, $config, $hostPorts['development'], $hostPorts['production']);
         $this->warnAboutViteDevServerConfigIfNeeded($ui, $config);
         $runtime = isset($selected['runtime']) && $this->registry->has($selected['runtime'])
             ? $this->registry->get($selected['runtime'])
@@ -453,18 +453,21 @@ final class InitCommand extends Command
     {
         $builder = new ComposeFileBuilder($this->registry);
         $available = $builder->availablePorts($config, $environment);
-        $options = $this->portOptions($available, $environment);
-        if ($options === []) {
+        if ($available === []) {
             return [];
         }
 
-        $site = array_keys(array_filter($available, static fn (array $port): bool => $port['variable'] === 'APP_PORT'));
+        $site = array_filter($available, static fn (array $port): bool => $port['variable'] === 'APP_PORT');
+        $options = [];
+        foreach ($site + $available as $id => $port) {
+            $options[$id] = self::portLabel($port) . ' · ' . $port['target'] . '/' . strtoupper($port['protocol']);
+        }
         $defaults = is_array($previous) ? array_filter($previous, is_string(...))
-            : $this->initialPortSelection($builder, $config, $existing, $environment, $site);
+            : $this->initialPortSelection($builder, $config, $existing, $environment, array_keys($site));
 
         $hint = $environment->isDevelopment()
-            ? 'Selected ports bind to localhost. Unticked ports stay on the Docker network.'
-            : 'Published ports can be reached from outside the server. Leave private ports unticked and restrict access to any you publish.';
+            ? 'Space selects. Enter configures host ports on localhost.'
+            : 'Published ports may be public. Untick App HTTP for a shared-network proxy.';
         if (!$ui->rich) {
             $ui->info($hint);
         }
@@ -478,25 +481,108 @@ final class InitCommand extends Command
     }
 
     /**
-     * @param array<string, Port> $available
+     * @param list<string> $selected
      * @return array<string, string>
      */
-    private function portOptions(array $available, ShipEnvironment $environment): array
+    private function promptForHostPorts(Ui $ui, ShipConfig $config, ShipEnvironment $environment, array $selected, mixed $previous): array
     {
-        $path = $this->projectRoot . ($environment->isDevelopment() ? '/.env' : '/.env.production');
-        $settings = EnvFile::parse($environment->isDevelopment() && !is_file($path) ? $this->projectRoot . '/.env.example' : $path);
-        $options = [];
-        foreach ($available as $id => $port) {
-            $configured = $settings[$port['variable'] ?? ''] ?? '';
-            $host = ctype_digit($configured) ? $configured : $port['host'];
-            $target = $port['targetVariable'] !== null && ctype_digit($settings[$port['targetVariable']] ?? '')
-                ? $settings[$port['targetVariable']] : $port['target'];
-            $protocol = strtoupper($port['protocol']);
-            $variable = $port['variable'] === null ? '' : " ({$port['variable']})";
-            $options[$id] = "{$port['service']}  " . ($host === '' ? 'auto' : $host) . " → {$target}/{$protocol}{$variable}";
+        $available = (new ComposeFileBuilder($this->registry))->availablePorts($config, $environment);
+        $settings = $this->portSettings($environment);
+        $preferences = $addresses = [];
+        foreach (array_intersect_key(array_fill_keys($selected, true), $available) as $id => $_) {
+            $port = $available[$id];
+            $value = $settings[$port['variable']] ?? '';
+            if (is_array($previous) && is_string($previous[$port['variable']] ?? null)) {
+                $value = $previous[$port['variable']];
+            }
+            [$address, $number] = PortPublishing::splitHost($value);
+            $configured = PortPublishing::number($number);
+            $preferences[$id] = [
+                'port' => $configured ?? PortPublishing::number($port['host']) ?? (int) $port['target'],
+                'protocol' => $port['protocol'],
+                'configured' => $configured !== null,
+            ];
+            $addresses[$id] = $environment->isDevelopment() ? '' : $address;
         }
 
-        return $options;
+        $hostPorts = $claimed = [];
+        $count = count($preferences);
+        $index = 0;
+        foreach ($preferences as $id => $preference) {
+            $port = $available[$id];
+            $protocol = $port['protocol'];
+            $default = PortPublishing::suggest($preferences, $claimed)[$id];
+            $step = ++$index;
+            $hint = "{$step} of {$count} · Container {$port['target']}/" . strtoupper($protocol);
+            if ($default !== $preference['port']) {
+                $hint .= " · {$preference['port']} is already assigned";
+            }
+            $label = ucfirst($environment->value) . ' host port for ' . self::portLabel($port);
+            $answer = $ui->text($label, default: (string) $default, hint: $hint, validate: static function (string $value) use ($claimed, $protocol): ?string {
+                $number = PortPublishing::number(trim($value));
+                if ($number === null) {
+                    return 'Enter a port number from 1 to 65535.';
+                }
+
+                return isset($claimed[$protocol][$number]) ? "Port {$number} is already assigned to {$claimed[$protocol][$number]}." : null;
+            });
+
+            $number = (int) trim($answer);
+            $claimed[$protocol][$number] = $port['service'];
+            $hostPorts[$port['variable']] = $addresses[$id] . $number;
+            unset($preferences[$id]);
+        }
+
+        return $hostPorts;
+    }
+
+    /** @return array<string, string> */
+    private function portSettings(ShipEnvironment $environment): array
+    {
+        $path = $this->projectRoot . ($environment->isDevelopment() ? '/.env' : '/.env.production');
+
+        return EnvFile::parse($environment->isDevelopment() && !is_file($path) ? $this->projectRoot . '/.env.example' : $path);
+    }
+
+    /** @param Port $port */
+    private static function portLabel(array $port): string
+    {
+        $role = match ($port['variable']) {
+            'APP_PORT' => 'App HTTP',
+            'APP_HTTPS_PORT' => 'App HTTPS',
+            'VITE_PORT' => 'Vite',
+            default => null,
+        };
+
+        return $role === null ? $port['service'] : "{$role} ({$port['service']})";
+    }
+
+    /** @param array<string, array<string, string>> $hostPorts */
+    private function showPublishedPorts(Ui $ui, ShipConfig $config, array $hostPorts): void
+    {
+        if ($config->portPublishing === null) {
+            return;
+        }
+
+        $builder = new ComposeFileBuilder($this->registry);
+        $rows = [];
+        foreach (ShipEnvironment::cases() as $environment) {
+            $available = $builder->availablePorts($config, $environment);
+            $settings = $hostPorts[$environment->value] + $this->portSettings($environment);
+            $published = array_intersect_key(array_fill_keys($config->portPublishing[$environment->value], true), $available);
+            if ($published === []) {
+                $rows[] = [ucfirst($environment->value), 'None', '', ''];
+            }
+            foreach ($published as $id => $_) {
+                $port = $available[$id];
+                [$address, $number] = PortPublishing::splitHost($settings[$port['variable']] ?? $port['host']);
+                $host = PortPublishing::number($number) === null ? 'auto' : $address . $number;
+                $target = PortPublishing::number($settings[$port['targetVariable'] ?? ''] ?? '') ?? $port['target'];
+                $binding = $environment->isDevelopment() ? '127.0.0.1:' . $host : $host;
+                $rows[] = [ucfirst($environment->value), self::portLabel($port), $binding, $target . '/' . strtoupper($port['protocol'])];
+            }
+        }
+        $ui->table(['Environment', 'Service', 'Host binding', 'Container port'], $rows);
     }
 
     /**
@@ -505,9 +591,8 @@ final class InitCommand extends Command
      */
     private function initialPortSelection(ComposeFileBuilder $builder, ShipConfig $config, ?ShipConfig $existing, ShipEnvironment $environment, array $site): array
     {
-        $fresh = $environment->isDevelopment() ? $site : [];
         if ($existing === null) {
-            return $fresh;
+            return $site;
         }
 
         try {
@@ -521,7 +606,7 @@ final class InitCommand extends Command
             $selected = $existing->portPublishing[$environment->value];
         } elseif ($environment->isDevelopment() || $existing->publishPorts) {
             if ($oldPorts === []) {
-                return $fresh;
+                return $environment->isDevelopment() ? $site : [];
             }
             $selected = array_keys(array_filter($oldPorts, static fn (array $port): bool => $port['legacy']));
         } else {
@@ -805,8 +890,12 @@ final class InitCommand extends Command
         return ShipConfig::tryFromFile($this->projectRoot . '/ship.json');
     }
 
-    /** Complete the project's env files and show their settings without exposing credentials. */
-    private function updateEnvFiles(Ui $ui, ShipConfig $config): void
+    /**
+     * Complete the project's env files and show their settings without exposing credentials.
+     * @param array<string, string> $developmentHostPorts
+     * @param array<string, string> $productionHostPorts
+     */
+    private function updateEnvFiles(Ui $ui, ShipConfig $config, array $developmentHostPorts, array $productionHostPorts): void
     {
         $env = $this->projectRoot . '/.env';
         $example = $this->projectRoot . '/.env.example';
@@ -820,36 +909,39 @@ final class InitCommand extends Command
         $frameworks = Frameworks::detected($this->projectRoot, $this->extensionFrameworkAdapters);
         $ports = ProjectEnv::applicationPorts($config, $this->registry, $this->projectRoot);
         $serviceDefaults = ProjectEnv::development($config, $this->registry);
-        $developmentSettings = EnvFile::parse($env);
-        $exampleSettings = EnvFile::parse($example);
+        $developmentSettings = $developmentHostPorts + EnvFile::parse($env);
+        $exampleSettings = EnvFile::parse($example) + $developmentHostPorts;
         $application = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $developmentSettings);
         $exampleApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Development, $ports, $exampleSettings);
         $productionApplication = ProjectEnv::applicationSettings($this->projectRoot, $frameworks, ShipEnvironment::Production, $ports, $before[2]);
         $developmentManaged = ProjectEnv::managed($config, $this->registry, ShipEnvironment::Development);
         $exampleManaged = array_filter($developmentManaged, static fn (string $value, string $key): bool => !ProjectEnv::containsCredentials($key, $value), ARRAY_FILTER_USE_BOTH);
+        $developmentManaged = $developmentHostPorts + $developmentManaged;
         $productionManaged = ProjectEnv::managed($config, $this->registry, ShipEnvironment::Production);
         EnvFile::update($env, $serviceDefaults + $application['values'], $developmentManaged + ProjectEnv::localUrls($frameworks, $ports, $developmentSettings));
         $current = EnvFile::parse($env);
         EnvFile::update(
             $example,
-            ProjectEnv::example($current, $serviceDefaults + $exampleApplication['values']),
+            ProjectEnv::example($current, $developmentHostPorts + $serviceDefaults + $exampleApplication['values']),
             $exampleManaged + ProjectEnv::localUrls($frameworks, $ports, $exampleSettings),
         );
         $required = ProjectEnv::productionRequired($config, $this->registry, $this->projectRoot, $this->extensionFrameworkAdapters);
-        $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development);
-        $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production);
+        $developmentDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Development)
+            + array_fill_keys(array_keys($developmentHostPorts), 'Published host port');
+        $productionDescriptions = ProjectEnv::serviceDescriptions($config, $this->registry, ShipEnvironment::Production)
+            + array_fill_keys(array_keys($productionHostPorts), 'Published host port');
         $toolKeys = ProjectEnv::developmentToolKeys();
         $developmentOnly = array_diff_key(
             $developmentDescriptions + $toolKeys,
             $productionDescriptions,
             $productionApplication['values'],
             array_fill_keys([...$required, 'APP_URL'], true),
-        );
+        ) + array_diff_key($developmentHostPorts, $productionHostPorts, $productionApplication['values']);
         // Keep existing settings for services outside Ship. For selected development tools,
         // retain explicit production settings that can be used independently, such as SMTP.
         EnvFile::removeWhere($production, static fn (string $key, string $value): bool => isset($developmentOnly[$key], $developmentDescriptions[$key]) && ($value === '' || isset($toolKeys[$key])));
-        $productionSettings = ProjectEnv::production(array_diff_key($current, $developmentOnly), $productionManaged, $required, $productionApplication['values']);
-        EnvFile::update($production, $productionSettings, array_diff_key($productionManaged, array_fill_keys($required, true)));
+        $productionSettings = $productionHostPorts + ProjectEnv::production(array_diff_key($current, $developmentOnly), $productionManaged, $required, $productionApplication['values']);
+        EnvFile::update($production, $productionSettings, $productionHostPorts + array_diff_key($productionManaged, array_fill_keys($required, true)));
 
         EnvFile::organize($env, ProjectEnv::sections($developmentDescriptions), $developmentManaged);
         EnvFile::organize($example, ProjectEnv::sections($developmentDescriptions), $exampleManaged);

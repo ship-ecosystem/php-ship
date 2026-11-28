@@ -9,6 +9,8 @@ use Ship\Config\ShipConfig;
 use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeFileBuilder;
+use Ship\Docker\EnvFile;
+use Ship\Docker\PortPublishing;
 use Ship\Services\ServiceRegistry;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -29,36 +31,95 @@ final class PortPublishingTest extends TestCase
         (new Filesystem())->remove($this->projectRoot);
     }
 
-    public function test_new_init_publishes_only_the_site_in_development(): void
+    public function test_new_init_defaults_to_the_site_in_both_environments(): void
     {
         $tester = $this->init();
         self::assertSame(0, $tester->execute([], ['interactive' => false]));
 
         $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
-        self::assertSame(['development' => ['webserver:80'], 'production' => []], $config->portPublishing);
-        self::assertStringContainsString('Published host → container ports', $tester->getDisplay());
+        self::assertSame(['development' => ['webserver:80'], 'production' => ['webserver:80']], $config->portPublishing);
+        self::assertSame('80', EnvFile::parse($this->projectRoot . '/.env')['APP_PORT']);
+        self::assertSame('80', EnvFile::parse($this->projectRoot . '/.env.production')['APP_PORT']);
+        self::assertStringContainsString('Host binding', $tester->getDisplay());
     }
 
     public function test_init_can_publish_different_ports_for_local_and_production_clients(): void
     {
-        file_put_contents($this->projectRoot . '/.env', "POSTGRES_HOST_PORT_5432=15432\n");
+        file_put_contents($this->projectRoot . '/.env', "APP_URL=http://localhost\nPOSTGRES_HOST_PORT_5432=15432\n");
         $tester = $this->init();
         $tester->setInputs([
             '', 'Database', 'PostgreSQL', 'no', 'no',
             '', '', '', '', '', '8.5', '24',
-            '2,3', '2',
+            '1,3', '8084', '', '2', '25432',
         ]);
 
         self::assertSame(0, $tester->execute([]));
         $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
         self::assertSame(['development' => ['webserver:80', 'postgres:5432'], 'production' => ['postgres:5432']], $config->portPublishing);
-        self::assertStringContainsString('postgres  15432 → 5432/TCP', $tester->getDisplay());
-        self::assertStringContainsString('Published ports can be reached from outside the server', $tester->getDisplay());
+        self::assertSame('http://localhost:8084', EnvFile::parse($this->projectRoot . '/.env')['APP_URL']);
+        self::assertSame('15432', EnvFile::parse($this->projectRoot . '/.env')['POSTGRES_HOST_PORT_5432']);
+        self::assertSame('25432', EnvFile::parse($this->projectRoot . '/.env.production')['POSTGRES_HOST_PORT_5432']);
+        self::assertStringContainsString('127.0.0.1:15432', $tester->getDisplay());
+        self::assertStringContainsString('25432', $tester->getDisplay());
+        self::assertStringContainsString('Published ports may be public', $tester->getDisplay());
 
         $rerun = $this->init();
         $rerun->setInputs(['']);
         self::assertSame(0, $rerun->execute([]));
         self::assertSame($config->portPublishing, ShipConfig::fromFile($this->projectRoot . '/ship.json')->portPublishing);
+        self::assertSame('25432', EnvFile::parse($this->projectRoot . '/.env.production')['POSTGRES_HOST_PORT_5432']);
+    }
+
+    public function test_conflicting_redis_and_valkey_defaults_skip_a_reserved_host_port(): void
+    {
+        $config = new ShipConfig(
+            phpVersion: '8.5',
+            services: ['cache' => 'redis'],
+            additionalServices: [
+                ['group' => 'cache', 'service' => 'valkey', 'name' => 'queue'],
+                ['group' => 'cache', 'service' => 'redis', 'name' => 'sessions'],
+            ],
+            portPublishing: [
+                'development' => ['webserver:80', 'redis:6379', 'valkey-queue:6379', 'redis-sessions:6379'],
+                'production' => [],
+            ],
+        );
+        $config->toFile($this->projectRoot . '/ship.json');
+        file_put_contents($this->projectRoot . '/.env', "REDIS_SESSIONS_HOST_PORT_6379=6380\n");
+        $tester = $this->init();
+        $tester->setInputs(['']);
+
+        self::assertSame(0, $tester->execute([]));
+        $development = EnvFile::parse($this->projectRoot . '/.env');
+        self::assertSame('6379', $development['REDIS_HOST_PORT_6379']);
+        self::assertSame('6380', $development['REDIS_SESSIONS_HOST_PORT_6379']);
+        self::assertSame('6381', $development['VALKEY_QUEUE_HOST_PORT_6379']);
+        $production = EnvFile::parse($this->projectRoot . '/.env.production');
+        self::assertArrayNotHasKey('VALKEY_QUEUE_HOST_PORT_6379', $production);
+        self::assertSame([], ShipConfig::fromFile($this->projectRoot . '/ship.json')->portPublishing['production']);
+    }
+
+    public function test_suggestions_respect_confirmed_ports_and_their_protocols(): void
+    {
+        $suggestions = PortPublishing::suggest([
+            'redis' => ['port' => 6379, 'protocol' => 'tcp', 'configured' => false],
+            'valkey' => ['port' => 6380, 'protocol' => 'tcp', 'configured' => true],
+            'telemetry' => ['port' => 6379, 'protocol' => 'udp', 'configured' => false],
+        ], ['tcp' => [6379 => 'cache']]);
+
+        self::assertSame(6381, $suggestions['redis']);
+        self::assertSame(6380, $suggestions['valkey']);
+        self::assertSame(6379, $suggestions['telemetry']);
+    }
+
+    public function test_init_keeps_an_existing_production_bind_address(): void
+    {
+        file_put_contents($this->projectRoot . '/.env.production', "APP_PORT=127.0.0.1:8080\n");
+        $tester = $this->init();
+        self::assertSame(0, $tester->execute([], ['interactive' => false]));
+
+        self::assertSame('127.0.0.1:8080', EnvFile::parse($this->projectRoot . '/.env.production')['APP_PORT']);
+        self::assertStringContainsString('127.0.0.1:8080', $tester->getDisplay());
     }
 
     public function test_new_selection_is_applied_per_port_after_renames_and_named_instances(): void
@@ -105,7 +166,7 @@ final class PortPublishingTest extends TestCase
 
         self::assertSame(0, $tester->execute([]));
         $config = ShipConfig::fromFile($path);
-        self::assertSame(['development' => ['app:5173', 'webserver:80', 'silo:9001'], 'production' => ['webserver:80', 'silo:9001']], $config->portPublishing);
+        self::assertSame(['development' => ['webserver:80', 'app:5173', 'silo:9001'], 'production' => ['webserver:80', 'silo:9001']], $config->portPublishing);
         self::assertFalse($config->publishPorts);
     }
 

@@ -213,10 +213,10 @@ Copy any customizations you need from that backup and update paths in
 - the **external networks** a reverse proxy shares with the app,
   comma-separated (the hint lists the ones on this machine);
 - the PHP and Node.js versions and the JavaScript package manager;
-- which **host ports** to publish in development and production. Each checklist
-  shows the service, the host port, and the container port. A new project starts
-  with only the app's HTTP port selected in development and no ports selected in
-  production.
+- which **ports** to publish in development and production, followed by an
+  editable host port for each selection. A new project starts with the app's
+  HTTP port selected in both environments. Existing projects start with their
+  current selections.
 
 and ends with a summary. Each env file gets a table with its current values.
 The **Description** column names the framework or selected service that uses
@@ -780,7 +780,7 @@ plain, readable JSON document:
   ```json
   "portPublishing": {
     "development": ["webserver:80", "postgres:5432"],
-    "production": []
+    "production": ["webserver:80"]
   }
   ```
   The earlier `publishPorts` boolean still works on projects without
@@ -1291,11 +1291,10 @@ docker compose up -d
 
 The release's own `README.md` lists these steps for that exact release.
 
-Production publishes no host ports by default. Put a TLS reverse proxy on a network named by
-`externalNetwork` (every HTTP-serving service joins it; `release.json`'s
-`http` lists the services and ports). For a proxy connecting via the host,
-select the app's port under **Publish ports in production** before creating
-the release.
+A new project publishes the app's HTTP port in production. If a TLS reverse
+proxy reaches the app over a Docker network named in `externalNetwork`, clear
+**App HTTP** under **Publish ports in production** to keep the app off the
+host's ports. The release's `http` list identifies the internal endpoints.
 
 Transfer the release folder to your server with `scp`, a CI artifact upload,
 or your deployment tooling, then run the commands listed in the release's
@@ -1541,12 +1540,16 @@ volume and the default network alias are keyed off it. Set `name` in
 checked out; `php ship release` requires it, since it names the release and
 the volumes on the server.
 
-Rerun `php ship init` to change which ports Ship publishes to the host. The
-checklists cover generated services, including named instances. Compose
-overrides can define additional mappings independently.
+Rerun `php ship init` to change which ports Ship publishes to the host. After
+each checklist, edit or accept the suggested host numbers. When selected
+services share a default, Ship suggests the next free number in that
+environment, skipping numbers already assigned or preferred by another
+selected service. For example, Redis and Valkey can both listen on `6379`
+inside Docker while publishing `6379` and `6380` on the host.
 
-Ship reads host port overrides from `.env` in development and `.env.production`
-for releases. The checklist shows the variable for each mapping.
+Ship saves your choices in `.env` for development and `.env.production` for
+releases. You can edit those settings directly. Compose overrides can define
+additional mappings independently.
 
 | Port | Variable | Default |
 |---|---|---|
@@ -1571,7 +1574,6 @@ checklist and connect to `127.0.0.1:5432`. Set
 The app continues to use the database's internal Docker address and port.
 Ports without a dedicated setting use `<SERVICE>_HOST_PORT_<CONTAINER_PORT>`,
 with uppercase letters and underscores in the service name.
-Set distinct host ports when publishing multiple instances of the same service.
 
 Development mappings bind to `127.0.0.1`. Production mappings can be reachable
 from outside the host. Leave private services unticked and restrict access to
