@@ -72,8 +72,8 @@ final class InitCommandLaravelPromptsTest extends TestCase
         Prompt::fake([
             // The project name: its default.
             Key::ENTER,
-            // The checklist: tick Database (the first kind), continue.
-            Key::SPACE, Key::ENTER,
+            // Move from Application runtime to Database, tick it and continue.
+            Key::DOWN, Key::SPACE, Key::ENTER,
             // Database: its first service.
             Key::ENTER,
             // No additional instances or processes. Keep the app, Nginx and database names.
@@ -125,8 +125,8 @@ final class InitCommandLaravelPromptsTest extends TestCase
         Prompt::fake([
             // The project name: its default.
             Key::ENTER,
-            // Tick Database, continue.
-            Key::SPACE, Key::ENTER,
+            // Move down to Database, tick it and continue.
+            Key::DOWN, Key::SPACE, Key::ENTER,
             // Database: the second service.
             Key::DOWN, Key::ENTER,
             // At the named-instance prompt: back to Database, which starts at the second service;

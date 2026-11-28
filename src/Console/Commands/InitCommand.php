@@ -1510,9 +1510,9 @@ final class InitCommand extends Command
     private function groups(): array
     {
         return [
+            'runtime' => ['Application runtime', 'An HTTP server, or None for PHP-FPM behind nginx'],
             'database' => ['Database', 'The app\'s primary database; add more below'],
             'cache' => ['Cache', 'Sessions, cache and queues'],
-            'runtime' => ['Application runtime', 'An HTTP server, or None for PHP-FPM behind nginx'],
             'storage' => ['Object storage', 'An S3-compatible bucket for uploads'],
             'search' => ['Search engine', ''],
             'mail' => ['Mail capture', 'Catches every email sent in development'],

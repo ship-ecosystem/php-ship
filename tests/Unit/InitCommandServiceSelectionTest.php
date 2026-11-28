@@ -309,7 +309,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     public function test_a_ticked_kind_can_still_be_answered_with_none(): void
     {
         $this->makeLaravelProject();
-        $this->runInit(['Database,Application runtime', 'PostgreSQL', 'None (PHP-FPM behind nginx)']);
+        $this->runInit(['Database,Application runtime', 'None (PHP-FPM behind nginx)', 'PostgreSQL']);
 
         self::assertSame(['database' => 'postgres'], $this->shipJson()['services']);
         self::assertFileExists($this->projectRoot . '/docker/ship/nginx/default.conf');
