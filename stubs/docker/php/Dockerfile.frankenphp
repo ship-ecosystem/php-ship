@@ -65,6 +65,10 @@ ARG XDEBUG_EXTENSION_VERSION=""
 RUN sh /usr/local/share/ship/install-ship-extension.sh xdebug "$XDEBUG_EXTENSION_VERSION"
 COPY ship/dev/php.ini /usr/local/etc/php/conf.d/99-ship-dev.ini
 COPY --from=composer:2.10.3 /usr/bin/composer /usr/bin/composer
+# Git lets Composer detect new commits in local path repositories.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 COPY ship/dev/entrypoint.sh /usr/local/bin/ship-entrypoint
 RUN chmod +x /usr/local/bin/ship-entrypoint
 # ship.json's hostUser (opt-in): see the matching block in stubs/docker/php/Dockerfile. Uses

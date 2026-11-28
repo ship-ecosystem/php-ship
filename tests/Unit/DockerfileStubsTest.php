@@ -48,6 +48,12 @@ final class DockerfileStubsTest extends TestCase
         self::assertContains('sockets', explode(' ', $matches[1]));
     }
 
+    public function test_both_development_images_install_git_for_composer_path_repositories(): void
+    {
+        self::assertMatchesRegularExpression('/^RUN apk add --no-cache [^\n]*\bgit\b/m', $this->developmentStage('Dockerfile'));
+        self::assertMatchesRegularExpression('/apt-get install -y --no-install-recommends [^\n]*\bgit\b/', $this->developmentStage('Dockerfile.frankenphp'));
+    }
+
     /**
      * Both PHP images' assets stage builds with ship/build-assets.sh, given the VITE_* settings and
      * the project's package manager, and both images carry the same pinned Corepack.
@@ -105,5 +111,13 @@ final class DockerfileStubsTest extends TestCase
         self::assertStringContainsString('ping.response = pong', $fpm);
         self::assertStringContainsString('location = /ship-fpm-ping {', $nginx);
         self::assertStringContainsString('allow 127.0.0.1;', $nginx);
+    }
+
+    private function developmentStage(string $file): string
+    {
+        $dockerfile = (string) file_get_contents(dirname(__DIR__, 2) . '/stubs/docker/php/' . $file);
+        [, $stages] = explode('FROM base AS dev', $dockerfile, 2);
+
+        return explode('FROM base AS builder', $stages, 2)[0];
     }
 }

@@ -292,6 +292,10 @@ your terminal and the command's exit status. It starts no other services and
 publishes no ports. Project files and named caches persist after Docker removes
 the container. A Composer `path` repository configured with an absolute Unix
 path is mounted read-only at that path when it points to a local package.
+Git in the development image lets Composer detect new commits in the mounted
+repository. When upgrading from an image without Git, run `composer update`
+for the path package on the host, then rerun `php ship.php init` to publish the
+updated Dockerfiles.
 
 ```bash
 php ship.php run composer install

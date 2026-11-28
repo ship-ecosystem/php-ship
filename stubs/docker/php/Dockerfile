@@ -111,7 +111,8 @@ RUN chmod +x /usr/local/bin/ship-entrypoint
 # else.
 ARG HOST_UID=0
 ARG HOST_GID=0
-RUN apk add --no-cache su-exec
+# Git lets Composer detect new commits in local path repositories.
+RUN apk add --no-cache git su-exec
 RUN if [ "$HOST_UID" = "0" ]; then         sed -i 's/^user = .*/user = root/; s/^group = .*/group = root/' /usr/local/etc/php-fpm.d/www.conf;     else         group=$(getent group "$HOST_GID" | cut -d: -f1);         [ -n "$group" ] || { addgroup -g "$HOST_GID" ship && group=ship; };         user=$(getent passwd "$HOST_UID" | cut -d: -f1);         [ -n "$user" ] || { adduser -D -u "$HOST_UID" -G "$group" ship && user=ship; };         mkdir -p /home/ship && chown "$HOST_UID:$HOST_GID" /home/ship;         sed -i "s/^user = .*/user = $user/; s/^group = .*/group = $group/" /usr/local/etc/php-fpm.d/www.conf;     fi
 ENTRYPOINT ["/usr/local/bin/ship-entrypoint"]
 CMD ["php-fpm", "--allow-to-run-as-root"]
