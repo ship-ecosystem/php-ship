@@ -34,7 +34,7 @@ final class OctaneSwooleService implements ServiceDefinition
 
     public function label(): string
     {
-        return 'Octane (Swoole) — default';
+        return 'Octane (Swoole)';
     }
 
     public function group(): string

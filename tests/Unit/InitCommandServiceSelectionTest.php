@@ -240,10 +240,8 @@ final class InitCommandServiceSelectionTest extends TestCase
     public function test_nginx_is_omitted_when_an_octane_runtime_is_selected(): void
     {
         $this->makeLaravelProject();
-        // RoadRunner rather than Swoole: its label is plain ASCII, avoiding a Windows
-        // console-codepage problem with the em dash in Swoole's label.
         $this->runInit([
-            'Application runtime', 'Octane (RoadRunner)',
+            'Application runtime', 'Octane (Swoole)',
         ]);
 
         self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
