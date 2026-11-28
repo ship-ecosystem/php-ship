@@ -7,14 +7,21 @@ namespace Ship\Frameworks;
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Contracts\SuggestsProcesses;
+use Ship\Contracts\SuggestsServiceSetup;
+use Ship\Services\DuskService;
+use Ship\Services\OctaneFrankenPhpService;
+use Ship\Services\OctaneRoadRunnerService;
+use Ship\Services\OctaneSwooleService;
+use Ship\Services\ReverbService;
 use Ship\Support\ComposerPackages;
 
 /**
  * Reference FrameworkAdapter implementation.
  */
-final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, SuggestsProcesses
+final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, ProvidesServices, SuggestsProcesses, SuggestsServiceSetup
 {
     public function detect(string $projectRoot): bool
     {
@@ -26,6 +33,77 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
     {
         return [
             'artisan' => 'php artisan',
+        ];
+    }
+
+    public function services(): array
+    {
+        return [
+            new OctaneSwooleService(),
+            new OctaneRoadRunnerService(),
+            new OctaneFrankenPhpService(),
+            new ReverbService(),
+            new DuskService(),
+        ];
+    }
+
+    public function serviceSetup(string $projectRoot, array $services): array
+    {
+        $setup = [];
+        $octane = self::octaneSetupCommands($projectRoot, $services['runtime'] ?? null);
+        if ($octane !== []) {
+            $setup[] = [
+                'warning' => 'Set up Laravel Octane before running `php ship.php up`.',
+                'beforeUp' => true,
+                'steps' => [$octane],
+            ];
+        }
+
+        if (($services['broadcasting'] ?? null) === 'reverb' && !ReverbService::isConfigured($projectRoot)) {
+            $steps = [];
+            if (ReverbService::usesReverbDriver($projectRoot)) {
+                $steps[] = ReverbService::RESTORE_BOOTSTRAP_DRIVER;
+            }
+            $steps[] = [ReverbService::INSTALL];
+            if (is_dir($projectRoot . '/vendor/laravel/reverb')) {
+                $steps[] = 'If credentials are still missing afterward, set the broadcast driver back to log in .env, then run the Reverb installer.';
+                $steps[] = [ReverbService::INSTALL_CREDENTIALS];
+            }
+            $setup[] = [
+                'warning' => 'Set up laravel/reverb and its app credentials before running `php ship.php up`.',
+                'beforeUp' => true,
+                'steps' => $steps,
+            ];
+        }
+
+        if (($services['testing'] ?? null) === 'dusk') {
+            $setup[] = self::duskSetup($projectRoot);
+        }
+
+        return $setup;
+    }
+
+    /** @return array{warning?: string, beforeUp: bool, steps: list<string|list<string>>} */
+    private static function duskSetup(string $projectRoot): array
+    {
+        $commands = [];
+        if (!is_dir($projectRoot . '/vendor/laravel/dusk')) {
+            $commands[] = ComposerPackages::has($projectRoot, 'laravel/dusk')
+                ? 'php ship.php run composer install'
+                : 'php ship.php run composer require --dev laravel/dusk';
+        }
+        if (!is_file($projectRoot . '/tests/DuskTestCase.php')) {
+            $commands[] = 'php ship.php run php artisan dusk:install';
+        }
+
+        return [
+            ...($commands !== [] ? ['warning' => 'Set up Laravel Dusk before running browser tests.'] : []),
+            'beforeUp' => false,
+            'steps' => [
+                ...($commands !== [] ? [$commands] : []),
+                'In tests/DuskTestCase.php, use DUSK_DRIVER_URL in driver() and skip starting ChromeDriver in prepare() when that variable is set.',
+                'After starting the stack with `php ship.php up`, run `php ship.php artisan dusk`.',
+            ],
         ];
     }
 

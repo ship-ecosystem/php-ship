@@ -171,6 +171,7 @@ final class UpCommandTest extends TestCase
         $projectRoot = $this->makeProjectRootWithRecordedVersion('test');
         try {
             touch($projectRoot . '/artisan');
+            file_put_contents($projectRoot . '/composer.json', '{}');
             file_put_contents($projectRoot . '/composer.lock', '{"packages":[{"name":"laravel/octane"}]}');
             $config = new ShipConfig(phpVersion: '8.5', services: ['runtime' => 'octane-roadrunner']);
             $command = new UpCommand($projectRoot, new ProcessRunner());

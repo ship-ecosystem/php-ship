@@ -72,12 +72,7 @@ final class ConfigTestCommand extends Command
             return $this->showResults($io);
         }
 
-        if ($this->registry !== null) {
-            $registry = $this->registry;
-        } else {
-            $registry = new ServiceRegistry(ServiceRegistry::defaults());
-            (new ExtensionLoader())->load($config->extensions, $registry);
-        }
+        $registry = $this->registry ?? (new ExtensionLoader())->loadProject($this->projectRoot, $config)['registry'];
 
         // ComposeFileBuilder::build() throws on the first problem it hits, so its two known
         // failure causes are checked here first to report all of them. Both are

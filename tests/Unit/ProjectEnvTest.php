@@ -11,6 +11,7 @@ use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\EnvFile;
 use Ship\Docker\ProjectEnv;
+use Ship\Extensions\ExtensionLoader;
 use Ship\Frameworks\SymfonyAdapter;
 use Ship\Frameworks\TempestAdapter;
 use Ship\Node\PackageManagerVersions;
@@ -38,9 +39,11 @@ final class ProjectEnvTest extends TestCase
         (new Filesystem())->remove($this->projectRoot);
     }
 
-    private function registry(): ServiceRegistry
+    private function registry(?ShipConfig $config = null): ServiceRegistry
     {
-        return new ServiceRegistry(ServiceRegistry::defaults());
+        $config ??= ShipConfig::tryFromFile($this->projectRoot . '/ship.json');
+
+        return (new ExtensionLoader())->loadProject($this->projectRoot, $config)['registry'];
     }
 
     private function read(string $file): string
@@ -54,7 +57,8 @@ final class ProjectEnvTest extends TestCase
      */
     public function test_values_are_written_the_way_the_containers_use_them(): void
     {
-        $values = ProjectEnv::development(new ShipConfig(phpVersion: '8.4', services: ['database' => 'sqlserver', 'broadcasting' => 'reverb']), $this->registry());
+        $config = new ShipConfig(phpVersion: '8.4', services: ['database' => 'sqlserver', 'broadcasting' => 'reverb']);
+        $values = ProjectEnv::development($config, $this->registry($config));
 
         self::assertSame('sqlserver', $values['DB_HOST']);
         self::assertSame('ShipSecret123', $values['DB_PASSWORD']);
@@ -290,7 +294,7 @@ final class ProjectEnvTest extends TestCase
         $octane = new ShipConfig(phpVersion: '8.4', services: ['runtime' => 'octane-frankenphp']);
 
         self::assertSame(['APP_PORT' => '80'], ProjectEnv::applicationPorts($nginx, $this->registry(), $this->projectRoot));
-        self::assertSame(['APP_PORT' => '80', 'APP_HTTPS_PORT' => '8443'], ProjectEnv::applicationPorts($octane, $this->registry(), $this->projectRoot));
+        self::assertSame(['APP_PORT' => '80', 'APP_HTTPS_PORT' => '8443'], ProjectEnv::applicationPorts($octane, $this->registry($octane), $this->projectRoot));
     }
 
     public function test_octane_init_uses_port_80_and_honors_an_explicit_port(): void

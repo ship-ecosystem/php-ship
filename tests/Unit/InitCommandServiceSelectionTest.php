@@ -11,6 +11,7 @@ use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeFileBuilder;
+use Ship\Extensions\ExtensionLoader;
 use Ship\Services\DuskService;
 use Ship\Services\PostgresService;
 use Ship\Services\SeleniumService;
@@ -44,7 +45,8 @@ final class InitCommandServiceSelectionTest extends TestCase
 
     private function runInit(array $answers): void
     {
-        $command = new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults()));
+        $registry = (new ExtensionLoader())->loadProject($this->projectRoot, null)['registry'];
+        $command = new InitCommand($this->projectRoot, $registry);
         $tester = new CommandTester($command);
         // The project name first (its default).
         $tester->setInputs(['', ...$answers]);
@@ -197,6 +199,7 @@ final class InitCommandServiceSelectionTest extends TestCase
 
     public function test_nginx_is_omitted_when_an_octane_runtime_is_selected(): void
     {
+        $this->makeLaravelProject();
         // RoadRunner rather than Swoole: its label is plain ASCII, avoiding a Windows
         // console-codepage problem with the em dash in Swoole's label.
         $this->runInit([
@@ -252,10 +255,17 @@ final class InitCommandServiceSelectionTest extends TestCase
      */
     public function test_a_ticked_kind_can_still_be_answered_with_none(): void
     {
+        $this->makeLaravelProject();
         $this->runInit(['Database,Application runtime', 'PostgreSQL', 'None (PHP-FPM behind nginx)']);
 
         self::assertSame(['database' => 'postgres'], $this->shipJson()['services']);
         self::assertFileExists($this->projectRoot . '/ship/nginx/default.conf');
+    }
+
+    private function makeLaravelProject(): void
+    {
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
     }
 
     public function test_the_base_php_stubs_are_always_published_regardless_of_selection(): void

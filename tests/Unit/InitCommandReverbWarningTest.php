@@ -13,7 +13,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * Covers InitCommand::warnAboutReverbSetupIfNeeded(). The registry only contains
+ * Covers the Laravel adapter's Reverb setup hints. The registry only contains
  * ReverbService, so the picker asks one service question before the version prompts.
  */
 final class InitCommandReverbWarningTest extends TestCase
@@ -24,6 +24,8 @@ final class InitCommandReverbWarningTest extends TestCase
     {
         $this->projectRoot = sys_get_temp_dir() . '/ship-init-test-' . bin2hex(random_bytes(8));
         mkdir($this->projectRoot, recursive: true);
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
     }
 
     protected function tearDown(): void
@@ -43,8 +45,6 @@ final class InitCommandReverbWarningTest extends TestCase
 
     public function test_it_warns_when_reverb_is_selected_without_the_package_installed(): void
     {
-        touch($this->projectRoot . '/artisan');
-        file_put_contents($this->projectRoot . '/composer.json', '{}');
         file_put_contents($this->projectRoot . '/.env', "BROADCAST_CONNECTION=log\n");
 
         $output = $this->runInit('Laravel Reverb (WebSockets)');

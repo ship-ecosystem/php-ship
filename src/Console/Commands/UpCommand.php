@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ship\Console\Commands;
 
 use Ship\Config\ShipConfig;
+use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeCommand;
 use Ship\Docker\ComposeFileBuilder;
@@ -14,15 +15,15 @@ use Ship\Docker\MySqlUsernameGuard;
 use Ship\Docker\NginxUpstreamMismatch;
 use Ship\Docker\ProjectName;
 use Ship\Extensions\ExtensionLoader;
-use Ship\Frameworks\LaravelAdapter;
+use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
-use Ship\Services\ReverbService;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\ShipVersion;
 use Ship\Sync\MutagenSync;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Yaml\Yaml;
@@ -37,11 +38,14 @@ final class UpCommand extends Command
     /**
      * $registry is the one Application already populated with extensions. Optional so the command
      * can be constructed directly (tests), in which case it builds its own.
+     *
+     * @param list<FrameworkAdapter> $extensionFrameworkAdapters
      */
     public function __construct(
         private readonly string $projectRoot,
         private readonly ProcessRunner $runner,
         private readonly ?ServiceRegistry $registry = null,
+        private readonly array $extensionFrameworkAdapters = [],
     ) {
         parent::__construct();
     }
@@ -50,15 +54,16 @@ final class UpCommand extends Command
     {
         $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
 
-        if ($this->registry !== null) {
-            $registry = $this->registry;
-        } else {
-            $registry = new ServiceRegistry(ServiceRegistry::defaults());
-            (new ExtensionLoader())->load($config->extensions, $registry);
+        $registry = $this->registry;
+        $frameworkAdapters = $this->extensionFrameworkAdapters;
+        if ($registry === null) {
+            $loaded = (new ExtensionLoader())->loadProject($this->projectRoot, $config);
+            $registry = $loaded['registry'];
+            $frameworkAdapters = $loaded['frameworkAdapters'];
         }
 
         $this->warnAboutStubVersionMismatch($output);
-        $this->warnAboutSetupPrerequisites($config, $output);
+        $this->warnAboutSetupPrerequisites($config, $output, $frameworkAdapters);
 
         // A warning, not a failure: development works, but the production build won't until the
         // project uses one package manager (e.g. after `ship init` chose a new one).
@@ -139,29 +144,18 @@ final class UpCommand extends Command
         return $this->ensurePublishedPortsAreBound($output);
     }
 
-    private function warnAboutSetupPrerequisites(ShipConfig $config, OutputInterface $output): void
+    /** @param list<FrameworkAdapter> $extensionFrameworkAdapters */
+    private function warnAboutSetupPrerequisites(ShipConfig $config, OutputInterface $output, array $extensionFrameworkAdapters = []): void
     {
-        if (!is_file($this->projectRoot . '/artisan')) {
-            return;
-        }
-        $octaneSetup = LaravelAdapter::octaneSetupCommands($this->projectRoot, $config->services['runtime'] ?? null);
-        if ($octaneSetup !== []) {
-            $output->writeln('<comment>ship: Set up Laravel Octane before starting the stack.</comment>');
-            foreach ($octaneSetup as $command) {
-                $output->writeln('  ' . $command);
+        foreach (Frameworks::serviceSetup($this->projectRoot, $config->services, $extensionFrameworkAdapters) as $setup) {
+            if (!$setup['beforeUp']) {
+                continue;
             }
-        }
-        if (($config->services['broadcasting'] ?? '') === 'reverb' && !ReverbService::isConfigured($this->projectRoot)) {
-            $output->writeln('<comment>ship: Set up Reverb before starting the stack.</comment>');
-            if (ReverbService::usesReverbDriver($this->projectRoot)) {
-                $output->writeln('  ' . ReverbService::RESTORE_BOOTSTRAP_DRIVER);
+            if (isset($setup['warning'])) {
+                $output->writeln('<comment>ship: ' . OutputFormatter::escape($setup['warning']) . '</comment>');
             }
-            $output->writeln('  ' . ReverbService::INSTALL);
-            if (is_dir($this->projectRoot . '/vendor/laravel/reverb')) {
-                $output->writeln([
-                    '  If credentials are still missing afterward, set the broadcast driver back to log in .env and run the Reverb installer.',
-                    '  ' . ReverbService::INSTALL_CREDENTIALS,
-                ]);
+            foreach ($setup['steps'] as $step) {
+                $output->writeln(array_map(static fn (string $line): string => '  ' . $line, (array) $step), OutputInterface::OUTPUT_RAW);
             }
         }
     }

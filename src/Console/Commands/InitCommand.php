@@ -14,13 +14,10 @@ use Ship\Docker\EnvFile;
 use Ship\Docker\PhpExtensions;
 use Ship\Docker\ProjectEnv;
 use Ship\Frameworks\Frameworks;
-use Ship\Frameworks\LaravelAdapter;
 use Ship\Node\PackageManager;
 use Ship\Node\PackageManagerVersions;
 use Ship\Services\OctaneSwooleService;
-use Ship\Services\ReverbService;
 use Ship\Services\ServiceRegistry;
-use Ship\Support\ComposerPackages;
 use Ship\Support\PhpSecurityFloor;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -368,18 +365,21 @@ final class InitCommand extends Command
 
         $this->updateEnvFiles($ui, $config);
         $this->warnAboutViteDevServerConfigIfNeeded($ui);
-        $octaneSetup = LaravelAdapter::octaneSetupCommands($this->projectRoot, $selected['runtime'] ?? null);
-        if ($octaneSetup !== []) {
-            $ui->warning('Set up Laravel Octane before running `php ship.php up`.');
-            $ui->code(implode("\n", $octaneSetup));
+        $needsSetupBeforeUp = false;
+        foreach (Frameworks::serviceSetup($this->projectRoot, $selected, $this->extensionFrameworkAdapters) as $setup) {
+            if (isset($setup['warning'])) {
+                $ui->warning($setup['warning']);
+            }
+            foreach ($setup['steps'] as $step) {
+                is_string($step) ? $ui->info($step) : $ui->code(implode("\n", $step));
+            }
+            $needsSetupBeforeUp = $needsSetupBeforeUp || $setup['beforeUp'];
         }
-        $needsReverbSetup = $this->warnAboutReverbSetupIfNeeded($ui, $selected);
-        $this->showDuskSetupIfSelected($ui, $selected['testing'] ?? null);
         if ($launcherCreated) {
             $ui->info('Created ship.php. Run commands with `php ship.php <command>`.');
         }
 
-        $ui->outro($octaneSetup !== [] || $needsReverbSetup
+        $ui->outro($needsSetupBeforeUp
             ? 'Wrote ship.json and ship/. Run `php ship.php up` after completing the setup above.'
             : 'Wrote ship.json and ship/. Run `php ship.php up` to build and start it.');
 
@@ -797,54 +797,6 @@ final class InitCommand extends Command
                 hmr: { host: 'localhost' }, // what the *browser* connects back to for HMR
             },
             JS);
-    }
-
-    /**
-     * Reverb needs its package and app credentials before the service can start.
-     *
-     * @param array<string, string> $selected
-     */
-    private function warnAboutReverbSetupIfNeeded(Ui $ui, array $selected): bool
-    {
-        if (($selected['broadcasting'] ?? null) !== 'reverb' || ReverbService::isConfigured($this->projectRoot)) {
-            return false;
-        }
-
-        $ui->warning('Set up laravel/reverb and its app credentials before running `php ship.php up`.');
-        if (ReverbService::usesReverbDriver($this->projectRoot)) {
-            $ui->info(ReverbService::RESTORE_BOOTSTRAP_DRIVER);
-        }
-        $ui->code(ReverbService::INSTALL);
-        if (is_dir($this->projectRoot . '/vendor/laravel/reverb')) {
-            $ui->info('If credentials are still missing afterward, set the broadcast driver back to log in .env, then run the Reverb installer.');
-            $ui->code(ReverbService::INSTALL_CREDENTIALS);
-        }
-
-        return true;
-    }
-
-    private function showDuskSetupIfSelected(Ui $ui, ?string $testing): void
-    {
-        if ($testing !== 'dusk' || !(new LaravelAdapter())->detect($this->projectRoot)) {
-            return;
-        }
-
-        $commands = [];
-        if (!is_dir($this->projectRoot . '/vendor/laravel/dusk')) {
-            $commands[] = ComposerPackages::has($this->projectRoot, 'laravel/dusk')
-                ? 'php ship.php run composer install'
-                : 'php ship.php run composer require --dev laravel/dusk';
-        }
-        if (!is_file($this->projectRoot . '/tests/DuskTestCase.php')) {
-            $commands[] = 'php ship.php run php artisan dusk:install';
-        }
-        if ($commands !== []) {
-            $ui->warning('Set up Laravel Dusk before running browser tests.');
-            $ui->code(implode("\n", $commands));
-        }
-
-        $ui->info('In tests/DuskTestCase.php, use DUSK_DRIVER_URL in driver() and skip starting ChromeDriver in prepare() when that variable is set.');
-        $ui->info('After starting the stack with `php ship.php up`, run `php ship.php artisan dusk`.');
     }
 
     /**

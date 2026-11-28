@@ -30,7 +30,9 @@ a runtime — is a class implementing `Ship\Contracts\ServiceDefinition`.
      for why: Octane runtimes serve HTTP themselves, so they remove the
      `webserver` nginx service that a plain php-fpm setup needs)
 
-2. **Register it** in `ServiceRegistry::defaults()`.
+2. **Register it** in `ServiceRegistry::defaults()` for all projects, or
+   return it from a framework adapter's `ProvidesServices::services()` method
+   for projects that use that framework.
 
 3. **Write a test.** `ComposeFileBuilderTest` shows the pattern: build a
    `ShipConfig` selecting your service, run it through `ComposeFileBuilder`,
@@ -199,6 +201,17 @@ from for a new framework. Three methods:
   command(s) — Laravel's is `php artisan optimize`, Symfony's is `php
   bin/console cache:clear`. Return `[]` if your framework has nothing
   equivalent to run.
+
+An adapter that offers framework-specific services implements
+`Ship\Contracts\ProvidesServices`. Return service definitions from
+`services()` and Ship will offer them to projects the adapter detects.
+Ship can still load a definition explicitly selected in an existing
+`ship.json` if framework detection fails.
+
+An adapter can implement `Ship\Contracts\SuggestsServiceSetup` to describe
+the setup for selected services. `serviceSetup()` returns notes and command
+groups. Ship shows them in init and repeats groups marked `beforeUp` when
+starting the stack.
 
 An adapter can also implement `Ship\Contracts\DescribesRelease` for `php ship.php release`.
 It supplies the framework's name, the health path the project defines, the setting holding the site's public URL,

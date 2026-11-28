@@ -62,7 +62,7 @@ final class ServiceRegistry
     }
 
     /**
-     * The built-in services; extensions from ship.json register on top at boot.
+     * Services available to every project. Framework adapters contribute their own services.
      *
      * @return list<ServiceDefinition>
      */
@@ -81,19 +81,14 @@ final class ServiceRegistry
             new GarageService(),
             new RustFsService(),
             new SiloService(),
-            new OctaneSwooleService(),
-            new OctaneRoadRunnerService(),
-            new OctaneFrankenPhpService(),
             new MeilisearchService(),
             new ElasticsearchService(),
             new TypesenseService(),
             new MailpitService(),
-            new DuskService(),
             new SeleniumService(),
             new PlaywrightService(),
             new CypressService(),
             new NodeService(),
-            new ReverbService(),
             new CentrifugoService(),
             new MercureService(),
             new RabbitMqService(),

@@ -114,15 +114,14 @@ per group, and `additionalServices` adds named second instances (a second
 database, a second Redis) with their own env var prefix:
 
 - Databases: Postgres, MySQL, MariaDB, MongoDB, SQL Server.
-- Runtimes: php-fpm with nginx, or Octane with Swoole, RoadRunner or
-  FrankenPHP.
+- PHP-FPM with nginx, plus Octane with Swoole, RoadRunner or
+  FrankenPHP in Laravel projects.
 - Object storage: Garage, SeaweedFS, RustFS, Silo.
 - Cache: Redis, Valkey, Memcached. Search: Meilisearch, Elasticsearch,
   Typesense. Mail: Mailpit.
-- Real-time: Reverb, or Centrifugo for any framework (with an opt-in Redis
-  engine to run several servers as one). Queues: RabbitMQ.
-- Browser testing: Dusk, standalone Selenium, Playwright or Cypress, each in its own container,
-  given the app's internal address.
+- Centrifugo, Mercure, and Laravel Reverb for real-time updates. RabbitMQ for queues.
+- Browser testing with standalone Selenium, Playwright, Cypress, and Laravel
+  Dusk. Browser containers reach the app at its internal address.
 
 Selecting a service also wires its PHP extensions into the image (MongoDB's
 `mongodb`, Memcached's `memcached`, SQL Server's `pdo_sqlsrv` with
@@ -308,6 +307,8 @@ For a command that needs a temporary environment override, pass it before the
 command, for example `php ship.php run --env BROADCAST_CONNECTION=log -- php artisan list`.
 
 ## Services
+
+When Ship detects Laravel, init offers Dusk, Reverb, and the Octane runtimes.
 
 `php ship.php init` asks for at most one service per group, and `additionalServices` adds
 named second instances where that makes sense (see
@@ -1628,8 +1629,10 @@ your project) and implement one of the two extension points:
 - [`Ship\Contracts\FrameworkAdapter`](src/Contracts/FrameworkAdapter.php) —
   framework-specific console commands (like `php ship.php artisan`) and
   production boot-time release commands. An adapter can also implement
-  [`DescribesRelease`](src/Contracts/DescribesRelease.php) — the framework's
-  name, health path and required settings, for `php ship.php release`.
+  [`ProvidesServices`](src/Contracts/ProvidesServices.php) to offer service
+  choices in projects it detects, [`SuggestsServiceSetup`](src/Contracts/SuggestsServiceSetup.php)
+  to explain how to prepare them, or [`DescribesRelease`](src/Contracts/DescribesRelease.php)
+  to supply the framework's name, health path and required settings for `php ship.php release`.
 
 See [`docs/adding-a-service.md`](docs/adding-a-service.md) for a worked
 example.

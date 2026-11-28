@@ -74,12 +74,7 @@ final class DbCommand extends Command
             $instanceName = $additional['name'];
         }
 
-        if ($this->registry !== null) {
-            $registry = $this->registry;
-        } else {
-            $registry = new ServiceRegistry(ServiceRegistry::defaults());
-            (new ExtensionLoader())->load($config->extensions, $registry);
-        }
+        $registry = $this->registry ?? (new ExtensionLoader())->loadProject($this->projectRoot, $config)['registry'];
         $service = $registry->get($databaseKey);
 
         if (!$service instanceof ProvidesDatabaseShell) {

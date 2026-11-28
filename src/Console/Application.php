@@ -27,7 +27,6 @@ use Ship\Extensions\ExtensionLoader;
 use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
-use Ship\Services\ServiceRegistry;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Application as SymfonyApplication;
 use Symfony\Component\Console\Command\Command;
@@ -58,20 +57,19 @@ final class Application extends SymfonyApplication
         $this->setDefaultCommand('help');
 
         $runner = new ProcessRunner();
-        $registry = new ServiceRegistry(ServiceRegistry::defaults());
 
         // ship.json won't exist yet on a first-ever `ship init` run, so
         // this has to degrade gracefully rather than require the file.
         $config = $this->readConfigIfPresent();
-        $extensionClasses = $config === null ? [] : $config->extensions;
         $appServiceName = $config === null ? 'app' : ($config->serviceNames['app'] ?? 'app');
-        $loaded = (new ExtensionLoader())->load($extensionClasses, $registry);
+        $loaded = (new ExtensionLoader())->loadProject($this->projectRoot, $config);
+        $registry = $loaded['registry'];
         $warnings = $loaded['warnings'];
         $this->extensionFrameworkAdapters = $loaded['frameworkAdapters'];
 
         // One registry, shared by every command, so extension classes are only loaded once.
         $this->registerCommand(new InitCommand($this->projectRoot, $registry, extensionFrameworkAdapters: $this->extensionFrameworkAdapters));
-        $this->registerCommand(new UpCommand($this->projectRoot, $runner, $registry));
+        $this->registerCommand(new UpCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new BuildCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new ReleaseCommand($this->projectRoot, $runner, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new DownCommand($this->projectRoot, $runner));

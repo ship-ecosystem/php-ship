@@ -10,6 +10,7 @@ use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\NeedsAppUrl;
 use Ship\Contracts\ProvidesEnvDefaults;
+use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Frameworks\Frameworks;
@@ -183,7 +184,14 @@ final class ProjectEnv
     public static function developmentToolKeys(): array
     {
         $keys = [];
-        foreach (ServiceRegistry::defaults() as $service) {
+        $services = ServiceRegistry::defaults();
+        foreach (Frameworks::builtIn() as $adapter) {
+            if ($adapter instanceof ProvidesServices) {
+                array_push($services, ...$adapter->services());
+            }
+        }
+
+        foreach ($services as $service) {
             if ($service->composeFragment(ShipEnvironment::Production) !== []) {
                 continue;
             }

@@ -140,9 +140,9 @@ final class ReleaseCommand extends Command
             $registry = $this->registry;
             $frameworkAdapters = $this->frameworkAdapters;
         } else {
-            $registry = new ServiceRegistry(ServiceRegistry::defaults());
             // Loading warnings aren't printed here; Application already did.
-            $loaded = (new ExtensionLoader())->load($config->extensions, $registry);
+            $loaded = (new ExtensionLoader())->loadProject($this->projectRoot, $config);
+            $registry = $loaded['registry'];
             $frameworkAdapters = $loaded['frameworkAdapters'];
         }
 

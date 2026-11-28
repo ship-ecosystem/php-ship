@@ -8,6 +8,7 @@ use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
 use Ship\Contracts\RequiresPhpVersion;
 use Ship\Contracts\SuggestsProcesses;
+use Ship\Contracts\SuggestsServiceSetup;
 
 /**
  * The framework adapters ship knows: its own, then any ship.json extensions add. The one list
@@ -86,6 +87,23 @@ final class Frameworks
         }
 
         return $suggested;
+    }
+
+    /**
+     * @param array<string, string> $services
+     * @param list<FrameworkAdapter> $extensionAdapters
+     * @return list<array{warning?: string, beforeUp: bool, steps: list<string|list<string>>}>
+     */
+    public static function serviceSetup(string $projectRoot, array $services, array $extensionAdapters = []): array
+    {
+        $setup = [];
+        foreach (self::detected($projectRoot, $extensionAdapters) as $adapter) {
+            if ($adapter instanceof SuggestsServiceSetup) {
+                array_push($setup, ...$adapter->serviceSetup($projectRoot, $services));
+            }
+        }
+
+        return $setup;
     }
 
     /**

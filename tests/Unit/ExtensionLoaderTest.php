@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use Ship\Config\ShipConfig;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Extensions\ExtensionLoader;
@@ -48,11 +50,11 @@ final class NeitherContractFixture
 {
 }
 
-final class FakeExtensionFrameworkAdapter implements FrameworkAdapter
+final class FakeExtensionFrameworkAdapter implements FrameworkAdapter, ProvidesServices
 {
     public function detect(string $projectRoot): bool
     {
-        return true;
+        return is_file($projectRoot . '/composer.json');
     }
 
     public function consoleCommands(): array
@@ -63,6 +65,11 @@ final class FakeExtensionFrameworkAdapter implements FrameworkAdapter
     public function releaseCommands(): array
     {
         return [];
+    }
+
+    public function services(): array
+    {
+        return [new FakeExtensionService()];
     }
 }
 
@@ -107,5 +114,14 @@ final class ExtensionLoaderTest extends TestCase
         self::assertSame([], $result['warnings']);
         self::assertCount(1, $result['frameworkAdapters']);
         self::assertInstanceOf(FakeExtensionFrameworkAdapter::class, $result['frameworkAdapters'][0]);
+    }
+
+    public function test_it_registers_services_from_a_detected_extension_adapter(): void
+    {
+        $config = new ShipConfig(phpVersion: '8.5', services: [], extensions: [FakeExtensionFrameworkAdapter::class]);
+        $loader = new ExtensionLoader();
+
+        self::assertFalse($loader->loadProject(__DIR__, $config)['registry']->has('fake-extension'));
+        self::assertTrue($loader->loadProject(dirname(__DIR__, 2), $config)['registry']->has('fake-extension'));
     }
 }

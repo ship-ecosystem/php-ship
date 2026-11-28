@@ -6,6 +6,7 @@ namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Ship\Frameworks\LaravelAdapter;
 use Ship\Services\CentrifugoService;
 use Ship\Services\CypressService;
 use Ship\Services\DuskService;
@@ -131,9 +132,9 @@ final class ServiceRegistryTest extends TestCase
      * @param class-string $expectedClass
      */
     #[DataProvider('everyBuiltInService')]
-    public function test_defaults_registers_every_built_in_service(string $expectedClass): void
+    public function test_each_built_in_service_has_a_provider(string $expectedClass): void
     {
-        $classes = array_map(get_class(...), ServiceRegistry::defaults());
+        $classes = array_map(get_class(...), [...ServiceRegistry::defaults(), ...(new LaravelAdapter())->services()]);
 
         self::assertContains($expectedClass, $classes);
     }
@@ -142,6 +143,7 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(28, ServiceRegistry::defaults());
+        self::assertCount(23, ServiceRegistry::defaults());
+        self::assertCount(5, (new LaravelAdapter())->services());
     }
 }

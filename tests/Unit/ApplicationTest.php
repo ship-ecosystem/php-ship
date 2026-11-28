@@ -14,6 +14,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class ApplicationTest extends TestCase
@@ -203,6 +204,45 @@ final class ApplicationTest extends TestCase
 
         self::assertFalse($application->has('artisan'));
         self::assertFalse($application->has('console'));
+    }
+
+    public function test_framework_detection_controls_which_new_services_init_offers(): void
+    {
+        $registry = new \ReflectionProperty(InitCommand::class, 'registry');
+        $plain = $registry->getValue((new Application($this->projectRoot))->get('init'));
+        $laravelServices = ['dusk', 'reverb', 'octane-swoole', 'octane-roadrunner', 'octane-frankenphp'];
+
+        foreach ($laravelServices as $service) {
+            self::assertFalse($plain->has($service), $service);
+        }
+        foreach (['selenium', 'centrifugo', 'mercure'] as $service) {
+            self::assertTrue($plain->has($service), $service);
+        }
+
+        touch($this->projectRoot . '/artisan');
+        file_put_contents($this->projectRoot . '/composer.json', '{}');
+        $laravel = $registry->getValue((new Application($this->projectRoot))->get('init'));
+        foreach ($laravelServices as $service) {
+            self::assertTrue($laravel->has($service), $service);
+        }
+    }
+
+    public function test_init_preserves_explicit_framework_services_if_detection_fails(): void
+    {
+        $path = $this->projectRoot . '/ship.json';
+        $services = ['runtime' => 'octane-roadrunner', 'testing' => 'dusk'];
+        (new ShipConfig(phpVersion: '8.5', services: $services))->toFile($path);
+
+        $init = (new Application($this->projectRoot))->get('init');
+        $registry = (new \ReflectionProperty(InitCommand::class, 'registry'))->getValue($init);
+        self::assertTrue($registry->has('dusk'));
+        self::assertFalse($registry->has('reverb'));
+        self::assertFalse($registry->has('octane-swoole'));
+
+        $tester = new CommandTester($init);
+        self::assertSame(0, $tester->execute([], ['interactive' => false]));
+        self::assertSame($services, ShipConfig::fromFile($path)->services);
+        self::assertStringNotContainsString('php artisan dusk:install', $tester->getDisplay());
     }
 
     public function test_artisan_is_registered_for_a_project_that_looks_like_laravel(): void
