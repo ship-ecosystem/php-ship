@@ -7,7 +7,7 @@ namespace Ship\Docker;
 use Ship\Config\ShipConfig;
 
 /**
- * The published ship/nginx/default.conf gets the app service's name at `ship init` time (see
+ * The published docker/ship/nginx/default.conf gets the app service's name at `ship init` time (see
  * InitCommand::publishStubs()). Editing ship.json's serviceNames afterwards without re-running
  * `ship init` leaves nginx pointing at a name the stack no longer has. Used by `ship up`,
  * `ship build`, `ship release` and `ship config:test`.
@@ -20,7 +20,7 @@ final class NginxUpstreamMismatch
      */
     public static function warning(string $projectRoot, ShipConfig $config): ?string
     {
-        $confPath = $projectRoot . '/ship/nginx/default.conf';
+        $confPath = $projectRoot . '/docker/ship/nginx/default.conf';
 
         if (!is_file($confPath)) {
             return null;
@@ -40,9 +40,9 @@ final class NginxUpstreamMismatch
         }
 
         return sprintf(
-            '<comment>ship: ship/nginx/default.conf still points at "%s", but ship.json\'s '
+            '<comment>ship: docker/ship/nginx/default.conf still points at "%s", but ship.json\'s '
                 . 'serviceNames now renames the app service to "%s" -- nginx will fail to resolve '
-                . 'its upstream. Run `php ship.php init` again to republish it (it re-asks every prompt, so '
+                . 'its upstream. Run `php ship init` again to republish it (it re-asks every prompt, so '
                 . 'have your current selections ready to re-pick), or edit the `set $upstream_app` '
                 . 'line in that file by hand.</comment>',
             $publishedAppName,

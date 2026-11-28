@@ -50,7 +50,7 @@ final class InitCommandReverbWarningTest extends TestCase
         $output = $this->runInit('Laravel Reverb (WebSockets)');
 
         self::assertStringContainsString('laravel/reverb', $output);
-        self::assertStringContainsString('php ship.php run php artisan install:broadcasting --reverb', $output);
+        self::assertStringContainsString('php ship run php artisan install:broadcasting --reverb', $output);
         self::assertStringNotContainsString('--env BROADCAST', $output);
         self::assertSame('log', EnvFile::parse($this->projectRoot . '/.env')['BROADCAST_CONNECTION']);
     }

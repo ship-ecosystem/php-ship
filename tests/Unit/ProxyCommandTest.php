@@ -24,7 +24,7 @@ final class ProxyCommandTest extends TestCase
 
         self::assertSame(1, $tester->execute([]));
         self::assertStringContainsString('composer needs the development container', $tester->getDisplay());
-        self::assertStringContainsString('Run `php ship.php run composer …`', $tester->getDisplay());
+        self::assertStringContainsString('Run `php ship run composer …`', $tester->getDisplay());
     }
 
     /**
@@ -159,7 +159,7 @@ final class ProxyCommandTest extends TestCase
     {
         return [
             'docker', 'compose',
-            '-f', $this->projectRoot() . '/ship/docker-compose.generated.yml',
+            '-f', $this->projectRoot() . '/docker/ship/docker-compose.generated.yml',
             '--project-directory', $this->projectRoot(),
             'exec',
         ];

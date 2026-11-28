@@ -8,6 +8,7 @@ use Ship\Config\ShipConfig;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Runtime\ProcessRunner;
 use Ship\Services\ServiceRegistry;
+use Ship\Support\ProjectLayout;
 use Ship\Sync\MutagenSync;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -27,7 +28,7 @@ final class DevelopmentRun
      */
     public function execute(array $command, array $environment, OutputInterface $output): int
     {
-        $directory = $this->projectRoot . '/ship';
+        $directory = $this->projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY;
         if (!is_file($this->projectRoot . '/ship.json') || !is_dir($directory)) {
             $output->writeln('<error>ship: run `composer exec ship -- init` before starting a development command.</error>');
 
@@ -62,7 +63,7 @@ final class DevelopmentRun
             }
 
             $name = 'ship-run-' . bin2hex(random_bytes(12));
-            $arguments = [...ComposeCommand::baseArgs($this->projectRoot, composeFile: 'ship/' . basename($path)),
+            $arguments = [...ComposeCommand::baseArgs($this->projectRoot, composeFile: ProjectLayout::DOCKER_DIRECTORY . '/' . basename($path)),
                 'run', '--interactive', '--rm', '--no-deps', '--build', '--name', $name, '--entrypoint', '/bin/sh'];
             if (!stream_isatty(STDIN) || !stream_isatty(STDOUT)) {
                 $arguments[] = '-T';

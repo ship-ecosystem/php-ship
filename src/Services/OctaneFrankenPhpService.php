@@ -38,7 +38,7 @@ final class OctaneFrankenPhpService implements ServiceDefinition
         return [
             'app' => [
                 // Shallow-merged into "app"'s build, so context/target/args are kept.
-                'build' => ['dockerfile' => 'ship/Dockerfile.frankenphp'],
+                'build' => ['dockerfile' => 'docker/ship/Dockerfile.frankenphp'],
                 'command' => $this->command($environment),
                 // Octane serves HTTP itself: it answers at all (see Healthchecks::httpServer()).
                 ...(!$environment->isDevelopment() ? ['healthcheck' => Healthchecks::httpServer(8000)] : []),

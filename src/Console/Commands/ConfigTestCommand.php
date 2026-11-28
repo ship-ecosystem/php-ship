@@ -109,7 +109,7 @@ final class ConfigTestCommand extends Command
 
         $phpProblem = Frameworks::phpVersionProblem($this->projectRoot, $config->phpVersion, $this->extensionFrameworkAdapters);
         if ($phpProblem !== null) {
-            $this->problems[] = "{$phpProblem} Set \"php\" in ship.json (or re-run `php ship.php init`).";
+            $this->problems[] = "{$phpProblem} Set \"php\" in ship.json (or re-run `php ship init`).";
         }
 
         $stubProblem = StubRevision::problem($this->projectRoot);
@@ -229,7 +229,7 @@ final class ConfigTestCommand extends Command
             $missing = ProjectEnv::missingFrom($this->projectRoot . '/' . $file, $development);
             if ($missing !== []) {
                 $this->warnings[] = sprintf(
-                    '%s doesn\'t set %s, which your services use. `php ship.php init` adds %s.',
+                    '%s doesn\'t set %s, which your services use. `php ship init` adds %s.',
                     $file,
                     implode(', ', $missing),
                     count($missing) === 1 ? 'it' : 'them',
@@ -257,7 +257,7 @@ final class ConfigTestCommand extends Command
         $unset = array_values(array_filter($frameworkRequired, static fn (string $key): bool => ($production[$key] ?? '') === ''));
         if ($unset !== []) {
             $this->warnings[] = sprintf(
-                '.env.production doesn\'t set %s, which `php ship.php release` requires.',
+                '.env.production doesn\'t set %s, which `php ship release` requires.',
                 implode(', ', $unset),
             );
         }

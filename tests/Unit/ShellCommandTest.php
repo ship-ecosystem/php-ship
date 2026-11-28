@@ -70,7 +70,7 @@ final class ShellCommandTest extends TestCase
 
     private function composePath(): string
     {
-        return $this->projectRoot() . '/ship/docker-compose.generated.yml';
+        return $this->projectRoot() . '/docker/ship/docker-compose.generated.yml';
     }
 
     /**

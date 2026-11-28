@@ -84,7 +84,7 @@ final class PackageManagerTest extends TestCase
         self::assertNull($pm->tool());
         self::assertNull($pm->buildTool());
         self::assertStringContainsString('package-lock.json, yarn.lock', (string) $pm->problem());
-        self::assertStringContainsString('`php ship.php package-manager <npm|yarn>`', (string) $pm->problem());
+        self::assertStringContainsString('`php ship package-manager <npm|yarn>`', (string) $pm->problem());
     }
 
     /**
@@ -96,7 +96,7 @@ final class PackageManagerTest extends TestCase
 
         self::assertNull($pm->buildTool());
         self::assertStringContainsString("switching to pnpm hasn't been finished", (string) $pm->problem());
-        self::assertStringContainsString('`php ship.php package-manager pnpm`', (string) $pm->problem());
+        self::assertStringContainsString('`php ship package-manager pnpm`', (string) $pm->problem());
     }
 
     public function test_another_tools_leftover_lockfile_is_a_problem(): void
@@ -104,7 +104,7 @@ final class PackageManagerTest extends TestCase
         $pm = $this->project('yarn@4.18.1', ['yarn.lock', 'package-lock.json']);
 
         self::assertStringContainsString('package-lock.json is left over from npm', (string) $pm->problem());
-        self::assertStringContainsString('`php ship.php package-manager yarn`', (string) $pm->problem());
+        self::assertStringContainsString('`php ship package-manager yarn`', (string) $pm->problem());
     }
 
     public function test_an_unsupported_package_manager_is_a_problem(): void
@@ -122,8 +122,8 @@ final class PackageManagerTest extends TestCase
 
         self::assertNull($pm->refusal('npm'));
         self::assertStringContainsString('This project uses npm (package-lock.json)', $refusal);
-        self::assertStringContainsString('Use `php ship.php npm …` instead', $refusal);
-        self::assertStringContainsString('`php ship.php package-manager yarn`', $refusal);
+        self::assertStringContainsString('Use `php ship npm …` instead', $refusal);
+        self::assertStringContainsString('`php ship package-manager yarn`', $refusal);
     }
 
     public function test_a_mixed_project_refuses_every_tool_with_the_problem(): void
@@ -131,7 +131,7 @@ final class PackageManagerTest extends TestCase
         $pm = $this->project(null, ['package-lock.json', 'pnpm-lock.yaml']);
 
         foreach (PackageManager::TOOLS as $tool) {
-            self::assertStringContainsString('php ship.php package-manager', (string) $pm->refusal($tool));
+            self::assertStringContainsString('php ship package-manager', (string) $pm->refusal($tool));
         }
     }
 

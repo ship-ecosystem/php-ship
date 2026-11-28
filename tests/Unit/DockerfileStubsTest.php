@@ -55,7 +55,7 @@ final class DockerfileStubsTest extends TestCase
     }
 
     /**
-     * Both PHP images' assets stage builds with ship/build-assets.sh, given the VITE_* settings and
+     * Both PHP images' assets stage builds with docker/ship/build-assets.sh, given the VITE_* settings and
      * the project's package manager, and both images carry the same pinned Corepack.
      */
     public function test_both_assets_stages_build_with_the_script_and_the_project_package_manager(): void
@@ -106,7 +106,7 @@ final class DockerfileStubsTest extends TestCase
         $nginx = (string) file_get_contents($root . '/nginx/default.conf');
 
         self::assertMatchesRegularExpression('/apk add --no-cache [^\\n]*\\bfcgi\\b/', $dockerfile);
-        self::assertStringContainsString('COPY ship/php-fpm.conf /usr/local/etc/php-fpm.d/zz-ship.conf', $dockerfile);
+        self::assertStringContainsString('COPY docker/ship/php-fpm.conf /usr/local/etc/php-fpm.d/zz-ship.conf', $dockerfile);
         self::assertStringContainsString('ping.path = /ship-fpm-ping', $fpm);
         self::assertStringContainsString('ping.response = pong', $fpm);
         self::assertStringContainsString('location = /ship-fpm-ping {', $nginx);

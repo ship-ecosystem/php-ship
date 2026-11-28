@@ -14,7 +14,7 @@ namespace Ship\Docker;
 final class Healthchecks
 {
     /**
-     * php-fpm answers its ping (ship/php-fpm.conf) over FastCGI.
+     * php-fpm answers its ping (docker/ship/php-fpm.conf) over FastCGI.
      *
      * @return array<string, mixed>
      */

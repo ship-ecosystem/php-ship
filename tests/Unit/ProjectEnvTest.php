@@ -313,9 +313,9 @@ final class ProjectEnvTest extends TestCase
         self::assertSame('http://localhost', $dev['APP_URL']);
         self::assertSame('8081', $example['APP_PORT']);
         self::assertSame('http://localhost:8081', $example['APP_URL']);
-        self::assertStringContainsString('php ship.php run composer require laravel/octane', $tester->getDisplay());
-        self::assertStringContainsString('php ship.php run php artisan octane:install --server=swoole', $tester->getDisplay());
-        self::assertStringContainsString('Run `php ship.php up` after completing', $tester->getDisplay());
+        self::assertStringContainsString('php ship run composer require laravel/octane', $tester->getDisplay());
+        self::assertStringContainsString('php ship run php artisan octane:install --server=swoole', $tester->getDisplay());
+        self::assertStringContainsString('Run `php ship up` after completing', $tester->getDisplay());
     }
 
     public function test_descriptions_use_selected_services_and_named_instances_in_each_environment(): void
@@ -422,8 +422,8 @@ final class ProjectEnvTest extends TestCase
         file_put_contents($this->projectRoot . '/.env', "DB_CONNECTION=sqlite\n");
         file_put_contents($this->projectRoot . '/.env.production', "DB_PASSWORD=real\n");
         // Published files of the current revision, so only the env files are in question.
-        mkdir($this->projectRoot . '/ship');
-        file_put_contents($this->projectRoot . '/ship/.stub-revision', StubRevision::REQUIRED . "\n");
+        mkdir($this->projectRoot . '/docker/ship', recursive: true);
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', StubRevision::REQUIRED . "\n");
 
         $tester = new CommandTester(new ConfigTestCommand($this->projectRoot, $this->registry()));
         $exitCode = $tester->execute([]);

@@ -29,6 +29,7 @@ final class DockerignoreGuard
             'node_modules',
             'vendor',
             '/dist/ship',
+            '/docker/ship-legacy',
         ];
 
         $fileLines = is_file($path) ? file($path, FILE_IGNORE_NEW_LINES) : [];

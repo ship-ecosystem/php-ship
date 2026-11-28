@@ -140,9 +140,9 @@ final class ComposeFileBuilderTest extends TestCase
         $dev = Yaml::parse($builder->build($config, ShipEnvironment::Development));
         $prod = Yaml::parse($builder->build($config, ShipEnvironment::Production));
 
-        self::assertSame('ship/Dockerfile', $dev['services']['webserver']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile', $dev['services']['webserver']['build']['dockerfile']);
         self::assertSame('dev-nginx', $dev['services']['webserver']['build']['target']);
-        self::assertSame('ship/Dockerfile', $prod['services']['webserver']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile', $prod['services']['webserver']['build']['dockerfile']);
         self::assertSame('prod-nginx', $prod['services']['webserver']['build']['target']);
     }
 
@@ -498,8 +498,8 @@ final class ComposeFileBuilderTest extends TestCase
         $config = new ShipConfig(phpVersion: '8.4', services: ['runtime' => 'octane-frankenphp', 'broadcasting' => 'reverb']);
         $parsed = Yaml::parse($builder->build($config, ShipEnvironment::Production));
 
-        self::assertSame('ship/Dockerfile.frankenphp', $parsed['services']['app']['build']['dockerfile']);
-        self::assertSame('ship/Dockerfile', $parsed['services']['reverb']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile.frankenphp', $parsed['services']['app']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile', $parsed['services']['reverb']['build']['dockerfile']);
     }
 
     public function test_node_version_is_configurable_and_backfilled_the_same_way_as_php_version(): void
@@ -907,7 +907,7 @@ final class ComposeFileBuilderTest extends TestCase
 
         $parsed = Yaml::parse($builder->build($config, ShipEnvironment::Production));
 
-        self::assertSame('ship/Dockerfile.frankenphp', $parsed['services']['app']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile.frankenphp', $parsed['services']['app']['build']['dockerfile']);
         self::assertSame(PhpSecurityFloor::buildArg(), $parsed['services']['app']['build']['args']['PHP_SECURITY_FLOOR']);
     }
 

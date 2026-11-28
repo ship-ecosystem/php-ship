@@ -124,7 +124,7 @@ final class ReleaseCommandTest extends TestCase
         self::assertSame(1, $tester->execute(['--tag' => '1.0.0']));
         self::assertStringContainsString('already exists', $tester->getDisplay());
         self::assertStringContainsString('--force', $tester->getDisplay());
-        self::assertFileDoesNotExist($projectRoot . '/ship/docker-compose.production.yml');
+        self::assertFileDoesNotExist($projectRoot . '/docker/ship/docker-compose.production.yml');
     }
 
     /**
@@ -159,8 +159,8 @@ final class ReleaseCommandTest extends TestCase
         $git('add', '-A');
         $git('commit', '-qm', 'Initial');
 
-        mkdir($projectRoot . '/ship/prod', recursive: true);
-        foreach (['ship/docker-compose.generated.yml', 'ship/docker-compose.production.yml', 'ship/prod/entrypoint.sh'] as $generated) {
+        mkdir($projectRoot . '/docker/ship/prod', recursive: true);
+        foreach (['docker/ship/docker-compose.generated.yml', 'docker/ship/docker-compose.production.yml', 'docker/ship/prod/entrypoint.sh'] as $generated) {
             file_put_contents($projectRoot . '/' . $generated, "generated\n");
         }
 

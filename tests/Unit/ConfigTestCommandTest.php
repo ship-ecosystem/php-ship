@@ -25,8 +25,8 @@ final class ConfigTestCommandTest extends TestCase
     {
         $this->projectRoot = sys_get_temp_dir() . '/ship-config-test-command-' . bin2hex(random_bytes(8));
         // A project `ship init` has published the current stubs into.
-        mkdir($this->projectRoot . '/ship', recursive: true);
-        file_put_contents($this->projectRoot . '/ship/.stub-revision', StubRevision::REQUIRED . "\n");
+        mkdir($this->projectRoot . '/docker/ship', recursive: true);
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', StubRevision::REQUIRED . "\n");
     }
 
     protected function tearDown(): void
@@ -170,9 +170,9 @@ final class ConfigTestCommandTest extends TestCase
     {
         (new ShipConfig(phpVersion: '8.4', services: [], serviceNames: ['app' => 'client-app']))
             ->toFile($this->projectRoot . '/ship.json');
-        mkdir($this->projectRoot . '/ship/nginx', recursive: true);
+        mkdir($this->projectRoot . '/docker/ship/nginx', recursive: true);
         file_put_contents(
-            $this->projectRoot . '/ship/nginx/default.conf',
+            $this->projectRoot . '/docker/ship/nginx/default.conf',
             "location = /index.php {\n    set \$upstream_app app:9000;\n}\n",
         );
 
@@ -216,7 +216,7 @@ final class ConfigTestCommandTest extends TestCase
      */
     public function test_it_reports_stubs_published_by_an_older_ship(): void
     {
-        unlink($this->projectRoot . '/ship/.stub-revision');
+        unlink($this->projectRoot . '/docker/ship/.stub-revision');
         (new ShipConfig(phpVersion: '8.4', services: []))->toFile($this->projectRoot . '/ship.json');
 
         $tester = new CommandTester(new ConfigTestCommand($this->projectRoot));

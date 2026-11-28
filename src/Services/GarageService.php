@@ -41,7 +41,7 @@ final class GarageService implements ServiceDefinition
         return [
             $name => [
                 'build' => [
-                    'context' => './ship/garage',
+                    'context' => './docker/ship/garage',
                     'dockerfile' => 'Dockerfile',
                     // garage.toml's rpc_public_addr must match this instance's compose service
                     // name. The Dockerfile's "config" stage substitutes it at build time, since

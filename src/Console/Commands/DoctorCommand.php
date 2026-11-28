@@ -10,6 +10,7 @@ use Ship\Docker\ComposeCommand;
 use Ship\Docker\ProjectName;
 use Ship\Docker\StackHealth;
 use Ship\Runtime\ProcessRunner;
+use Ship\Support\ProjectLayout;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -47,7 +48,7 @@ final class DoctorCommand extends Command
 
             return Command::FAILURE;
         }
-        $recordedVersionFile = $this->projectRoot . '/ship/.ship-version';
+        $recordedVersionFile = $this->projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY . '/.ship-version';
         $recorded = is_file($recordedVersionFile) ? trim((string) file_get_contents($recordedVersionFile)) : '';
         $installed = ShipVersion::current() ?? 'unknown';
 
@@ -60,13 +61,13 @@ final class DoctorCommand extends Command
         ]]);
 
         if ($recorded !== '' && $installed !== 'unknown' && $recorded !== $installed) {
-            $io->writeln('<comment>' . OutputFormatter::escape("Ship {$recorded} published ship/. Run `php ship.php init` to refresh it for version {$installed}.") . '</comment>');
+            $io->writeln('<comment>' . OutputFormatter::escape("Ship {$recorded} published docker/ship/. Run `php ship init` to refresh it for version {$installed}.") . '</comment>');
         }
 
-        $composePath = $this->projectRoot . '/ship/docker-compose.generated.yml';
+        $composePath = ComposeCommand::developmentPath($this->projectRoot);
 
         if (!is_file($composePath)) {
-            $io->failed('To start the development stack, run `php ship.php up`.');
+            $io->failed('To start the development stack, run `php ship up`.');
 
             return Command::FAILURE;
         }
@@ -108,7 +109,7 @@ final class DoctorCommand extends Command
         if ($report['problems'] !== []) {
             $io->section('Needs attention');
             $io->listing(array_map(OutputFormatter::escape(...), $report['problems']));
-            $io->failed('Run `php ship.php logs SERVICE` for details, then `php ship.php up` to restart or rebuild.');
+            $io->failed('Run `php ship logs SERVICE` for details, then `php ship up` to restart or rebuild.');
 
             return Command::FAILURE;
         }

@@ -14,7 +14,7 @@ final class DeployPlan
 {
     /**
      * Every service that isn't the project's application code, i.e. doesn't build from
-     * `ship/Dockerfile` or `ship/Dockerfile.frankenphp`. That includes a service with its own
+     * `docker/ship/Dockerfile` or `docker/ship/Dockerfile.frankenphp`. That includes a service with its own
      * packaging Dockerfile, such as Garage. These have to be up and healthy before a deploy
      * command runs, since nothing else starts them: the app has no `depends_on` for them.
      *
@@ -25,7 +25,7 @@ final class DeployPlan
         /** @var array{services?: array<string, array<string, mixed>>} $parsed */
         $parsed = Yaml::parse($composeYaml);
 
-        $appDockerfiles = ['ship/Dockerfile', 'ship/Dockerfile.frankenphp'];
+        $appDockerfiles = ['docker/ship/Dockerfile', 'docker/ship/Dockerfile.frankenphp'];
         $names = [];
 
         foreach ($parsed['services'] ?? [] as $name => $service) {

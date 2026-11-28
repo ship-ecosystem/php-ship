@@ -65,7 +65,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $tester->run(['--help' => true]));
         $overview = $tester->getDisplay();
-        self::assertStringContainsString('php ship.php command [options] [arguments]', $overview);
+        self::assertStringContainsString('php ship command [options] [arguments]', $overview);
         self::assertStringContainsString('Available commands:', $overview);
         self::assertMatchesRegularExpression('/^  check {2,}/m', $overview);
         self::assertStringNotContainsString('list command', $overview);
@@ -110,12 +110,12 @@ final class ApplicationTest extends TestCase
         $tester = new ApplicationTester($application);
 
         self::assertSame(0, $tester->run(['command' => 'init', '--help' => true]));
-        self::assertStringContainsString('Select services and generate ship.json', $tester->getDisplay());
+        self::assertStringContainsString('Select services and publish the launcher and Docker files', $tester->getDisplay());
         self::assertStringNotContainsString('Available commands:', $tester->getDisplay());
 
         self::assertSame(0, $tester->run(['command' => 'help', 'command_name' => 'run']));
         self::assertStringContainsString('Run a command in a temporary development app container', $tester->getDisplay());
-        self::assertStringContainsString('php ship.php run composer install', $tester->getDisplay());
+        self::assertStringContainsString('php ship run composer install', $tester->getDisplay());
     }
 
     public function test_it_does_not_crash_when_ship_json_is_malformed(): void

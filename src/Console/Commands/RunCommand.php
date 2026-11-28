@@ -32,8 +32,8 @@ final class RunCommand extends Command
             Run a setup command before the stack starts. In a terminal you can answer prompts normally.
             The temporary container is removed when the command exits.
 
-              <info>php ship.php run composer install</info>
-              <info>php ship.php run php artisan install:broadcasting --reverb</info>
+              <info>php ship run composer install</info>
+              <info>php ship run php artisan install:broadcasting --reverb</info>
             HELP);
     }
 
@@ -66,8 +66,8 @@ final class RunCommand extends Command
             }
         }
         if ($command === [] || str_starts_with($command[0], '-')) {
-            $output->writeln('<error>Usage: php ship.php run [--env NAME=value] [--] <command>...</error>');
-            $output->writeln('Run `php ship.php help run` for examples.');
+            $output->writeln('<error>Usage: php ship run [--env NAME=value] [--] <command>...</error>');
+            $output->writeln('Run `php ship help run` for examples.');
 
             return Command::INVALID;
         }

@@ -40,9 +40,9 @@ final class PsCommandTest extends TestCase
 
     public function test_ps_targets_the_development_stack_and_forwards_compose_options(): void
     {
-        $compose = $this->projectRoot . '/ship/docker-compose.generated.yml';
+        $compose = $this->projectRoot . '/docker/ship/docker-compose.generated.yml';
         $override = $this->projectRoot . '/docker-compose.override.yml';
-        mkdir(dirname($compose));
+        mkdir(dirname($compose), recursive: true);
         file_put_contents($compose, 'services: {}');
         file_put_contents($override, 'services: {}');
 
@@ -65,7 +65,7 @@ final class PsCommandTest extends TestCase
         $process = $this->ship('ps');
 
         self::assertSame(1, $process->getExitCode());
-        self::assertStringContainsString('php ship.php up', $process->getOutput());
+        self::assertStringContainsString('php ship up', $process->getOutput());
     }
 
     public function test_ps_help_is_available_before_the_stack_exists(): void
@@ -73,7 +73,7 @@ final class PsCommandTest extends TestCase
         $process = $this->ship('ps', '--help');
 
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertStringContainsString('php ship.php ps --format json', $process->getOutput());
+        self::assertStringContainsString('php ship ps --format json', $process->getOutput());
     }
 
     private function ship(string ...$args): Process

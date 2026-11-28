@@ -91,7 +91,7 @@ final class UpCommandTest extends TestCase
     }
 
     /**
-     * A version mismatch only warns; ship/ is never republished automatically.
+     * A version mismatch only warns; docker/ship/ is never republished automatically.
      */
     public function test_it_warns_when_the_recorded_stub_version_differs_from_whats_installed(): void
     {
@@ -106,7 +106,7 @@ final class UpCommandTest extends TestCase
         $warning = $output->fetch();
 
         self::assertStringContainsString('some-other-version-1.2.3', $warning);
-        self::assertStringContainsString('overwrites the files in ship/', $warning);
+        self::assertStringContainsString('overwrites the files in docker/ship/', $warning);
     }
 
     public function test_it_stays_quiet_when_the_recorded_version_matches(): void
@@ -125,7 +125,7 @@ final class UpCommandTest extends TestCase
     public function test_it_stays_quiet_when_no_version_was_ever_recorded(): void
     {
         $projectRoot = sys_get_temp_dir() . '/ship-up-test-' . bin2hex(random_bytes(8));
-        mkdir($projectRoot . '/ship', recursive: true);
+        mkdir($projectRoot . '/docker/ship', recursive: true);
 
         $output = new BufferedOutput();
         $command = new UpCommand($projectRoot, new ProcessRunner());
@@ -139,8 +139,8 @@ final class UpCommandTest extends TestCase
     private function makeProjectRootWithRecordedVersion(string $version): string
     {
         $projectRoot = sys_get_temp_dir() . '/ship-up-test-' . bin2hex(random_bytes(8));
-        mkdir($projectRoot . '/ship', recursive: true);
-        file_put_contents($projectRoot . '/ship/.ship-version', $version . "\n");
+        mkdir($projectRoot . '/docker/ship', recursive: true);
+        file_put_contents($projectRoot . '/docker/ship/.ship-version', $version . "\n");
 
         return $projectRoot;
     }
@@ -180,8 +180,8 @@ final class UpCommandTest extends TestCase
 
             $prerequisites->invoke($command, $config, $output);
             $hint = $output->fetch();
-            self::assertStringContainsString('php ship.php run composer install', $hint);
-            self::assertStringContainsString('php ship.php run php artisan octane:install --server=roadrunner', $hint);
+            self::assertStringContainsString('php ship run composer install', $hint);
+            self::assertStringContainsString('php ship run php artisan octane:install --server=roadrunner', $hint);
 
             mkdir($projectRoot . '/vendor/laravel/octane', recursive: true);
             mkdir($projectRoot . '/config');

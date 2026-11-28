@@ -20,7 +20,7 @@ final class DevelopmentRunTest extends TestCase
         if (DIRECTORY_SEPARATOR === '\\') {
             self::markTestSkipped('The Docker test double uses a Unix shebang.');
         }
-        mkdir($this->projectRoot . '/ship', recursive: true);
+        mkdir($this->projectRoot . '/docker/ship', recursive: true);
         mkdir($this->projectRoot . '/bin');
         (new ShipConfig(phpVersion: '8.4', services: ['runtime' => 'octane-frankenphp'], serviceNames: ['app' => 'client-app']))->toFile($this->projectRoot . '/ship.json');
         $fake = $this->projectRoot . '/bin/docker';
@@ -52,7 +52,7 @@ final class DevelopmentRunTest extends TestCase
         mkdir($repository);
         file_put_contents($repository . '/composer.json', '{}');
         file_put_contents($this->projectRoot . '/composer.json', json_encode(['repositories' => [['type' => 'path', 'url' => $repository]]], JSON_THROW_ON_ERROR));
-        $generated = $this->projectRoot . '/ship/docker-compose.generated.yml';
+        $generated = $this->projectRoot . '/docker/ship/docker-compose.generated.yml';
         file_put_contents($generated, 'existing model');
 
         $process = $this->ship('run', '--env', 'BOOT_TEST=works', '--', 'php', 'artisan', 'test', '--help', '--no-interaction');
@@ -68,8 +68,8 @@ final class DevelopmentRunTest extends TestCase
         self::assertSame(['client-app', '-c', 'exec "$@"', 'ship-run', 'php', 'artisan', 'test', '--help', '--no-interaction'], array_slice($args, -9));
         $service = Yaml::parse($call['compose'])['services']['client-app'];
         self::assertSame('dev', $service['build']['target']);
-        self::assertSame('ship/Dockerfile.frankenphp', $service['build']['dockerfile']);
-        self::assertSame([], glob($this->projectRoot . '/ship/.run-*'));
+        self::assertSame('docker/ship/Dockerfile.frankenphp', $service['build']['dockerfile']);
+        self::assertSame([], glob($this->projectRoot . '/docker/ship/.run-*'));
         self::assertSame('existing model', file_get_contents($generated));
     }
 
@@ -81,7 +81,7 @@ final class DevelopmentRunTest extends TestCase
         [$run, $cleanup] = $this->calls();
         $container = $run['args'][array_search('--name', $run['args'], true) + 1];
         self::assertSame(['rm', '--force', '--volumes', $container], $cleanup['args']);
-        self::assertSame([], glob($this->projectRoot . '/ship/.run-*'));
+        self::assertSame([], glob($this->projectRoot . '/docker/ship/.run-*'));
     }
 
     public function test_run_preserves_stdin_for_setup_prompts(): void

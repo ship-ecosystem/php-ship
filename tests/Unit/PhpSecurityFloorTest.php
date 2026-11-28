@@ -159,7 +159,7 @@ final class PhpSecurityFloorTest extends TestCase
         self::assertGreaterThan($base, $check);
         self::assertGreaterThan($check, $firstOtherRun);
         self::assertStringContainsString('ARG PHP_SECURITY_FLOOR=""', $dockerfile);
-        self::assertStringContainsString('COPY ship/check-php-security-floor.php ', $dockerfile);
+        self::assertStringContainsString('COPY docker/ship/check-php-security-floor.php ', $dockerfile);
     }
 
     private function runStub(string $imageVersion, string $floor, ?string $baseImage = null): Process

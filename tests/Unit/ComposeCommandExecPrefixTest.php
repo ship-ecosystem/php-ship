@@ -15,7 +15,7 @@ final class ComposeCommandExecPrefixTest extends TestCase
     protected function setUp(): void
     {
         $this->projectRoot = sys_get_temp_dir() . '/ship-compose-command-test-' . bin2hex(random_bytes(8));
-        mkdir($this->projectRoot . '/ship', recursive: true);
+        mkdir($this->projectRoot . '/docker/ship', recursive: true);
     }
 
     protected function tearDown(): void
@@ -25,7 +25,7 @@ final class ComposeCommandExecPrefixTest extends TestCase
 
     private function generated(string $contents): void
     {
-        file_put_contents($this->projectRoot . '/ship/docker-compose.generated.yml', $contents);
+        file_put_contents($this->projectRoot . '/docker/ship/docker-compose.generated.yml', $contents);
     }
 
     public function test_exec_has_no_user_when_nothing_was_generated_yet(): void

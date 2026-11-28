@@ -18,9 +18,9 @@ use Ship\Docker\Healthchecks;
  */
 final class ReverbService implements ServiceDefinition, ExposesHttp
 {
-    public const INSTALL = 'php ship.php run php artisan install:broadcasting --reverb';
+    public const INSTALL = 'php ship run php artisan install:broadcasting --reverb';
 
-    public const INSTALL_CREDENTIALS = 'php ship.php run php artisan reverb:install';
+    public const INSTALL_CREDENTIALS = 'php ship run php artisan reverb:install';
 
     public const RESTORE_BOOTSTRAP_DRIVER = 'Before retrying, set BROADCAST_CONNECTION=log in .env (BROADCAST_DRIVER=log on older Laravel apps).';
 
@@ -70,7 +70,7 @@ final class ReverbService implements ServiceDefinition, ExposesHttp
             'reverb' => [
                 'build' => [
                     'context' => '.',
-                    'dockerfile' => 'ship/Dockerfile',
+                    'dockerfile' => 'docker/ship/Dockerfile',
                     // The same PHP stages as "app": it's the same Laravel app running a
                     // different artisan command.
                     'target' => $environment->isDevelopment() ? 'dev' : 'prod',

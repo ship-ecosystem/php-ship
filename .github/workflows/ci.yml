@@ -86,13 +86,13 @@ jobs:
       - name: Install ship's own dependencies
         run: composer install --prefer-dist --no-progress
 
-      # The same layout `ship init` publishes: the stubs under ship/ in the build context.
+      # The same layout `ship init` publishes: the stubs under docker/ship/ in the build context.
       - name: Build the dev stage
         run: |
-          mkdir -p /tmp/ci-base-image/ship
-          cp -r stubs/docker/php/. /tmp/ci-base-image/ship/
+          mkdir -p /tmp/ci-base-image/docker/ship
+          cp -r stubs/docker/php/. /tmp/ci-base-image/docker/ship/
           floor=$(php -r 'require "vendor/autoload.php"; echo Ship\Support\PhpSecurityFloor::buildArg();')
-          docker build --pull -t ci-base-image -f "/tmp/ci-base-image/ship/${{ matrix.dockerfile || 'Dockerfile' }}" --target dev \
+          docker build --pull -t ci-base-image -f "/tmp/ci-base-image/docker/ship/${{ matrix.dockerfile || 'Dockerfile' }}" --target dev \
             --build-arg PHP_VERSION=${{ matrix.php }} --build-arg PHP_SECURITY_FLOOR="$floor" \
             /tmp/ci-base-image
 
@@ -185,8 +185,8 @@ jobs:
         if: failure()
         working-directory: /tmp/ci-fixture
         run: |
-          docker compose -f ship/docker-compose.generated.yml --project-directory . ps
-          docker compose -f ship/docker-compose.generated.yml --project-directory . logs
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . ps
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . logs
 
       - name: ship db reaches the real MySQL container
         working-directory: /tmp/ci-fixture
@@ -197,7 +197,7 @@ jobs:
       - name: Tear down dev stack
         if: always()
         working-directory: /tmp/ci-fixture
-        run: docker compose -f ship/docker-compose.generated.yml --project-directory . down -v
+        run: docker compose -f docker/ship/docker-compose.generated.yml --project-directory . down -v
 
       # `--prod` is not an option of `ship up`; it must be rejected rather than ignored.
       - name: ship up --prod is rejected, not silently ignored
@@ -348,13 +348,13 @@ jobs:
         if: failure()
         working-directory: /tmp/ci-fixture-swoole
         run: |
-          docker compose -f ship/docker-compose.generated.yml --project-directory . ps
-          docker compose -f ship/docker-compose.generated.yml --project-directory . logs
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . ps
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . logs
 
       - name: Tear down Swoole stack
         if: always()
         working-directory: /tmp/ci-fixture-swoole
-        run: docker compose -f ship/docker-compose.generated.yml --project-directory . down -v --rmi local
+        run: docker compose -f docker/ship/docker-compose.generated.yml --project-directory . down -v --rmi local
 
       # A dev-only fixture for SHIP_MUTAGEN: checks that a real sync session moves files in both
       # directions and that `ship down` tears it down.
@@ -445,8 +445,8 @@ jobs:
         if: failure()
         working-directory: /tmp/ci-fixture-mutagen
         run: |
-          docker compose -f ship/docker-compose.generated.yml --project-directory . ps
-          docker compose -f ship/docker-compose.generated.yml --project-directory . logs
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . ps
+          docker compose -f docker/ship/docker-compose.generated.yml --project-directory . logs
           mutagen sync list
 
       - name: ship down tears down the Mutagen sync session too

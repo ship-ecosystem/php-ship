@@ -21,7 +21,7 @@ final class ProductionImagePlanTest extends TestCase
 
     public function test_a_build_having_service_gets_tagged_and_its_own_image_group(): void
     {
-        $services = ['app' => ['build' => ['context' => '.', 'dockerfile' => 'ship/Dockerfile', 'target' => 'prod']]];
+        $services = ['app' => ['build' => ['context' => '.', 'dockerfile' => 'docker/ship/Dockerfile', 'target' => 'prod']]];
 
         $plan = ProductionImagePlan::plan($services, 'acme', 'app', '1.2.0');
 
@@ -38,7 +38,7 @@ final class ProductionImagePlanTest extends TestCase
      */
     public function test_services_with_an_identical_build_share_one_tag_and_group(): void
     {
-        $build = ['context' => '.', 'dockerfile' => 'ship/Dockerfile', 'target' => 'prod'];
+        $build = ['context' => '.', 'dockerfile' => 'docker/ship/Dockerfile', 'target' => 'prod'];
         $services = [
             'app' => ['build' => $build],
             'horizon' => ['build' => $build],
@@ -59,7 +59,7 @@ final class ProductionImagePlanTest extends TestCase
      */
     public function test_app_is_preferred_as_the_groups_canonical_name_when_present(): void
     {
-        $build = ['context' => '.', 'dockerfile' => 'ship/Dockerfile', 'target' => 'prod'];
+        $build = ['context' => '.', 'dockerfile' => 'docker/ship/Dockerfile', 'target' => 'prod'];
         $services = ['horizon' => ['build' => $build], 'app' => ['build' => $build]];
 
         $plan = ProductionImagePlan::plan($services, 'acme', 'app', 'local');
@@ -74,8 +74,8 @@ final class ProductionImagePlanTest extends TestCase
     public function test_different_builds_stay_in_separate_groups(): void
     {
         $services = [
-            'app' => ['build' => ['context' => '.', 'dockerfile' => 'ship/Dockerfile', 'target' => 'prod']],
-            'webserver' => ['build' => ['context' => '.', 'dockerfile' => 'ship/Dockerfile', 'target' => 'prod-nginx']],
+            'app' => ['build' => ['context' => '.', 'dockerfile' => 'docker/ship/Dockerfile', 'target' => 'prod']],
+            'webserver' => ['build' => ['context' => '.', 'dockerfile' => 'docker/ship/Dockerfile', 'target' => 'prod-nginx']],
         ];
 
         $plan = ProductionImagePlan::plan($services, 'acme', 'app', 'local');

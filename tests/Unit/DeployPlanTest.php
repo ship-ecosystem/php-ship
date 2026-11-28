@@ -10,7 +10,7 @@ use Ship\Docker\DeployPlan;
 final class DeployPlanTest extends TestCase
 {
     /**
-     * Image-pulled services are infrastructure; services built from ship/Dockerfile must not
+     * Image-pulled services are infrastructure; services built from docker/ship/Dockerfile must not
      * start until the deploy commands succeed.
      */
     public function test_services_without_a_build_are_infrastructure(): void
@@ -18,9 +18,9 @@ final class DeployPlanTest extends TestCase
         $yaml = <<<'YAML'
             services:
               app:
-                build: { context: ., dockerfile: ship/Dockerfile }
+                build: { context: ., dockerfile: docker/ship/Dockerfile }
               webserver:
-                build: { context: ., dockerfile: ship/Dockerfile }
+                build: { context: ., dockerfile: docker/ship/Dockerfile }
               mysql:
                 image: 'mysql:9.7'
               redis:
@@ -32,7 +32,7 @@ final class DeployPlanTest extends TestCase
 
     public function test_a_stack_with_nothing_but_built_services_has_no_infrastructure(): void
     {
-        $yaml = "services:\n  app:\n    build: { context: ., dockerfile: ship/Dockerfile }\n";
+        $yaml = "services:\n  app:\n    build: { context: ., dockerfile: docker/ship/Dockerfile }\n";
 
         self::assertSame([], DeployPlan::infrastructureServices($yaml));
     }
@@ -46,9 +46,9 @@ final class DeployPlanTest extends TestCase
         $yaml = <<<'YAML'
             services:
               app:
-                build: { context: ., dockerfile: ship/Dockerfile }
+                build: { context: ., dockerfile: docker/ship/Dockerfile }
               garage:
-                build: { context: ./ship/garage, dockerfile: Dockerfile }
+                build: { context: ./docker/ship/garage, dockerfile: Dockerfile }
               mysql:
                 image: 'mysql:9.7'
             YAML;
@@ -58,7 +58,7 @@ final class DeployPlanTest extends TestCase
 
     public function test_frankenphps_own_dockerfile_is_not_infrastructure_either(): void
     {
-        $yaml = "services:\n  app:\n    build: { context: ., dockerfile: ship/Dockerfile.frankenphp }\n";
+        $yaml = "services:\n  app:\n    build: { context: ., dockerfile: docker/ship/Dockerfile.frankenphp }\n";
 
         self::assertSame([], DeployPlan::infrastructureServices($yaml));
     }

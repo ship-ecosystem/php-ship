@@ -53,7 +53,7 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
         $octane = self::octaneSetupCommands($projectRoot, $services['runtime'] ?? null);
         if ($octane !== []) {
             $setup[] = [
-                'warning' => 'Set up Laravel Octane before running `php ship.php up`.',
+                'warning' => 'Set up Laravel Octane before running `php ship up`.',
                 'beforeUp' => true,
                 'steps' => [$octane],
             ];
@@ -70,7 +70,7 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
                 $steps[] = [ReverbService::INSTALL_CREDENTIALS];
             }
             $setup[] = [
-                'warning' => 'Set up laravel/reverb and its app credentials before running `php ship.php up`.',
+                'warning' => 'Set up laravel/reverb and its app credentials before running `php ship up`.',
                 'beforeUp' => true,
                 'steps' => $steps,
             ];
@@ -89,11 +89,11 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
         $commands = [];
         if (!is_dir($projectRoot . '/vendor/laravel/dusk')) {
             $commands[] = ComposerPackages::has($projectRoot, 'laravel/dusk')
-                ? 'php ship.php run composer install'
-                : 'php ship.php run composer require --dev laravel/dusk';
+                ? 'php ship run composer install'
+                : 'php ship run composer require --dev laravel/dusk';
         }
         if (!is_file($projectRoot . '/tests/DuskTestCase.php')) {
-            $commands[] = 'php ship.php run php artisan dusk:install';
+            $commands[] = 'php ship run php artisan dusk:install';
         }
 
         return [
@@ -102,7 +102,7 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
             'steps' => [
                 ...($commands !== [] ? [$commands] : []),
                 'In tests/DuskTestCase.php, use DUSK_DRIVER_URL in driver() and skip starting ChromeDriver in prepare() when that variable is set.',
-                'After starting the stack with `php ship.php up`, run `php ship.php artisan dusk`.',
+                'After starting the stack with `php ship up`, run `php ship artisan dusk`.',
             ],
         ];
     }
@@ -120,11 +120,11 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
             return [];
         }
 
-        $install = "php ship.php run php artisan octane:install --server={$server}";
+        $install = "php ship run php artisan octane:install --server={$server}";
         if (!is_dir($projectRoot . '/vendor/laravel/octane')) {
             $composer = ComposerPackages::has($projectRoot, 'laravel/octane')
-                ? 'php ship.php run composer install'
-                : 'php ship.php run composer require laravel/octane';
+                ? 'php ship run composer install'
+                : 'php ship run composer require laravel/octane';
 
             return [$composer, $install];
         }

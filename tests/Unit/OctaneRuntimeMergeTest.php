@@ -34,7 +34,7 @@ final class OctaneRuntimeMergeTest extends TestCase
         );
 
         // Preserved from baseServices() (not touched by the fragment).
-        self::assertSame('ship/Dockerfile', $parsed['services']['app']['build']['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile', $parsed['services']['app']['build']['dockerfile']);
         self::assertSame(['.:/var/www/html', 'ship-corepack:/opt/corepack'], $parsed['services']['app']['volumes']);
     }
 
@@ -145,7 +145,7 @@ final class OctaneRuntimeMergeTest extends TestCase
         $build = $parsed['services']['app']['build'];
 
         // Overridden by OctaneFrankenPhpService.
-        self::assertSame('ship/Dockerfile.frankenphp', $build['dockerfile']);
+        self::assertSame('docker/ship/Dockerfile.frankenphp', $build['dockerfile']);
 
         // Preserved from baseServices() by the shallow `build` merge.
         self::assertSame('.', $build['context']);

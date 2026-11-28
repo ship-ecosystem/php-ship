@@ -648,7 +648,7 @@ final class ComposeFileBuilder
     }
 
     /**
-     * Gives every service building a ship/Dockerfile PHP stage ("app", Reverb) the same
+     * Gives every service building a docker/ship/Dockerfile PHP stage ("app", Reverb) the same
      * PHP_VERSION/NODE_VERSION/PHP_EXTENSIONS/PHP_SECURITY_FLOOR build args. dev-nginx/prod-nginx
      * don't consume them. `??=` lets a value that's already set win.
      *
@@ -780,7 +780,7 @@ final class ComposeFileBuilder
             'app' => [
                 'build' => [
                     'context' => '.',
-                    'dockerfile' => 'ship/Dockerfile',
+                    'dockerfile' => 'docker/ship/Dockerfile',
                     'target' => $target,
                     'args' => [
                         'PHP_VERSION' => $config->phpVersion,
@@ -820,7 +820,7 @@ final class ComposeFileBuilder
             $services['webserver'] = [
                 'build' => [
                     'context' => '.',
-                    'dockerfile' => 'ship/Dockerfile',
+                    'dockerfile' => 'docker/ship/Dockerfile',
                     // Same Dockerfile as "app": prod-nginx copies the built public/ assets
                     // from the "assets" stage.
                     'target' => $environment->isDevelopment() ? 'dev-nginx' : 'prod-nginx',

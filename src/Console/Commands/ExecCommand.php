@@ -41,7 +41,7 @@ final class ExecCommand extends Command
         [$service, $command] = $this->rawServiceAndCommand($input);
 
         if ($service === null || $command === []) {
-            $output->writeln('<error>Usage: php ship.php exec <service> <command>...</error>');
+            $output->writeln('<error>Usage: php ship exec <service> <command>...</error>');
 
             return Command::FAILURE;
         }

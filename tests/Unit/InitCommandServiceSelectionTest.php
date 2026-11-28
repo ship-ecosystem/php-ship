@@ -10,6 +10,7 @@ use Ship\Config\ShipConfig;
 use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
+use Ship\Docker\ComposeCommand;
 use Ship\Docker\ComposeFileBuilder;
 use Ship\Extensions\ExtensionLoader;
 use Ship\Services\DuskService;
@@ -82,7 +83,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        self::assertFileExists($this->projectRoot . '/ship/nginx/default.conf');
+        self::assertFileExists($this->projectRoot . '/docker/ship/nginx/default.conf');
     }
 
     public function test_laravel_dusk_selection_explains_remote_browser_setup(): void
@@ -95,10 +96,10 @@ final class InitCommandServiceSelectionTest extends TestCase
 
         self::assertSame(0, $tester->execute([]));
         $output = $tester->getDisplay();
-        self::assertStringContainsString('php ship.php run composer require --dev laravel/dusk', $output);
-        self::assertStringContainsString('php ship.php run php artisan dusk:install', $output);
+        self::assertStringContainsString('php ship run composer require --dev laravel/dusk', $output);
+        self::assertStringContainsString('php ship run php artisan dusk:install', $output);
         self::assertStringContainsString('use DUSK_DRIVER_URL in driver()', $output);
-        self::assertStringContainsString('php ship.php artisan dusk', $output);
+        self::assertStringContainsString('php ship artisan dusk', $output);
     }
 
     public function test_a_plain_project_can_select_selenium_without_dusk(): void
@@ -109,7 +110,7 @@ final class InitCommandServiceSelectionTest extends TestCase
 
         self::assertSame(0, $tester->execute([]));
         self::assertSame(['testing' => 'selenium'], $this->shipJson()['services']);
-        self::assertStringNotContainsString('php ship.php run php artisan dusk:install', $tester->getDisplay());
+        self::assertStringNotContainsString('php ship run php artisan dusk:install', $tester->getDisplay());
     }
 
     public function test_init_publishes_a_launcher_that_uses_the_project_directory(): void
@@ -122,7 +123,7 @@ final class InitCommandServiceSelectionTest extends TestCase
 
         $this->runInit(['None']);
 
-        $launcher = $this->projectRoot . '/ship.php';
+        $launcher = $this->projectRoot . '/ship';
         self::assertFileExists($launcher);
         $process = new Process([PHP_BINARY, $launcher, 'help', 'artisan'], dirname($this->projectRoot));
         self::assertSame(0, $process->run(), $process->getErrorOutput());
@@ -132,15 +133,54 @@ final class InitCommandServiceSelectionTest extends TestCase
         }
     }
 
-    public function test_init_preserves_a_project_owned_ship_php_file(): void
+    public function test_init_preserves_a_project_owned_ship_file(): void
     {
-        $launcher = $this->projectRoot . '/ship.php';
+        $launcher = $this->projectRoot . '/ship';
         $contents = '<?php echo "Owned by the project";';
         file_put_contents($launcher, $contents);
 
         $this->runInit(['None']);
 
         self::assertSame($contents, file_get_contents($launcher));
+    }
+
+    public function test_init_archives_the_legacy_directory_and_publishes_the_new_launcher(): void
+    {
+        $legacy = $this->projectRoot . '/ship';
+        mkdir($legacy);
+        file_put_contents($legacy . '/.stub-revision', "3\n");
+        file_put_contents($legacy . '/Dockerfile', "# Customized Dockerfile\n");
+        file_put_contents($legacy . '/docker-compose.generated.yml', "services: {}\n");
+        $override = $this->projectRoot . '/docker-compose.override.yml';
+        file_put_contents($override, "services:\n  app:\n    build:\n      dockerfile: ship/Dockerfile\n");
+        self::assertSame($legacy . '/docker-compose.generated.yml', ComposeCommand::developmentPath($this->projectRoot));
+
+        $this->runInit(['None']);
+
+        $backup = $this->projectRoot . '/docker/ship-legacy';
+        $current = $this->projectRoot . '/docker/ship';
+        self::assertFileExists($legacy);
+        self::assertStringContainsString('<?php', (string) file_get_contents($legacy));
+        self::assertSame("# Customized Dockerfile\n", file_get_contents($backup . '/Dockerfile'));
+        self::assertFileExists($current . '/Dockerfile');
+        self::assertSame($backup . '/docker-compose.generated.yml', ComposeCommand::developmentPath($this->projectRoot));
+        self::assertStringContainsString('dockerfile: ship/Dockerfile', (string) file_get_contents($override));
+
+        file_put_contents($current . '/docker-compose.generated.yml', "services: {}\n");
+        self::assertSame($current . '/docker-compose.generated.yml', ComposeCommand::developmentPath($this->projectRoot));
+    }
+
+    public function test_init_preserves_an_unrelated_docker_ship_directory(): void
+    {
+        $directory = $this->projectRoot . '/docker/ship';
+        mkdir($directory, recursive: true);
+        file_put_contents($directory . '/Dockerfile', "# Project-owned Dockerfile\n");
+        $tester = new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry()));
+
+        self::assertSame(1, $tester->execute([]));
+        self::assertStringContainsString('docker/ship is already in use', $tester->getDisplay());
+        self::assertSame("# Project-owned Dockerfile\n", file_get_contents($directory . '/Dockerfile'));
+        self::assertFileDoesNotExist($this->projectRoot . '/ship.json');
     }
 
     /**
@@ -150,7 +190,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        $conf = (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf');
+        $conf = (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf');
 
         self::assertStringContainsString('location = /index.php', $conf);
     }
@@ -162,7 +202,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        $conf = (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf');
+        $conf = (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf');
 
         self::assertMatchesRegularExpression('/location ~ \\\\\.php\$ \{\s*return 404;/', $conf);
     }
@@ -174,7 +214,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        $conf = (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf');
+        $conf = (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf');
 
         self::assertStringContainsString('server_tokens off;', $conf);
     }
@@ -191,7 +231,7 @@ final class InitCommandServiceSelectionTest extends TestCase
 
         $this->runInit(['None']);
 
-        $conf = (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf');
+        $conf = (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf');
 
         self::assertStringContainsString('set $upstream_app client-app:9000;', $conf);
         self::assertStringNotContainsString('set $upstream_app app:9000;', $conf);
@@ -206,7 +246,7 @@ final class InitCommandServiceSelectionTest extends TestCase
             'Application runtime', 'Octane (RoadRunner)',
         ]);
 
-        self::assertFileDoesNotExist($this->projectRoot . '/ship/nginx/default.conf');
+        self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
     }
 
     public function test_garages_config_stub_is_published_only_when_garage_is_selected(): void
@@ -215,7 +255,7 @@ final class InitCommandServiceSelectionTest extends TestCase
             'Object storage', 'Garage (S3-compatible storage, lightweight alt.)',
         ]);
 
-        self::assertFileExists($this->projectRoot . '/ship/garage/garage.toml');
+        self::assertFileExists($this->projectRoot . '/docker/ship/garage/garage.toml');
     }
 
     public function test_garages_config_stub_is_not_published_for_seaweedfs(): void
@@ -224,7 +264,7 @@ final class InitCommandServiceSelectionTest extends TestCase
             'Object storage', 'SeaweedFS (S3-compatible storage)',
         ]);
 
-        self::assertDirectoryDoesNotExist($this->projectRoot . '/ship/garage');
+        self::assertDirectoryDoesNotExist($this->projectRoot . '/docker/ship/garage');
     }
 
     /**
@@ -246,7 +286,7 @@ final class InitCommandServiceSelectionTest extends TestCase
         ]);
         $tester->execute([]);
 
-        self::assertFileExists($this->projectRoot . '/ship/garage/garage.toml');
+        self::assertFileExists($this->projectRoot . '/docker/ship/garage/garage.toml');
     }
 
     /**
@@ -259,7 +299,7 @@ final class InitCommandServiceSelectionTest extends TestCase
         $this->runInit(['Database,Application runtime', 'PostgreSQL', 'None (PHP-FPM behind nginx)']);
 
         self::assertSame(['database' => 'postgres'], $this->shipJson()['services']);
-        self::assertFileExists($this->projectRoot . '/ship/nginx/default.conf');
+        self::assertFileExists($this->projectRoot . '/docker/ship/nginx/default.conf');
     }
 
     private function makeLaravelProject(): void
@@ -272,7 +312,7 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        self::assertFileExists($this->projectRoot . '/ship/Dockerfile');
+        self::assertFileExists($this->projectRoot . '/docker/ship/Dockerfile');
     }
 
     /**
@@ -282,8 +322,8 @@ final class InitCommandServiceSelectionTest extends TestCase
     {
         $this->runInit(['None']);
 
-        self::assertFileExists($this->projectRoot . '/ship/.ship-version');
-        self::assertSame(ShipVersion::current(), trim(file_get_contents($this->projectRoot . '/ship/.ship-version')));
+        self::assertFileExists($this->projectRoot . '/docker/ship/.ship-version');
+        self::assertSame(ShipVersion::current(), trim(file_get_contents($this->projectRoot . '/docker/ship/.ship-version')));
     }
 
     public function test_an_additional_named_instance_is_recorded_in_ship_json(): void
@@ -530,13 +570,13 @@ final class InitCommandServiceSelectionTest extends TestCase
     }
 
     /**
-     * The Dockerfiles COPY it from ship/ in their base stage.
+     * The Dockerfiles COPY it from docker/ship/ in their base stage.
      */
     public function test_the_php_security_floor_check_is_published(): void
     {
         $this->runInit(['None']);
 
-        self::assertFileExists($this->projectRoot . '/ship/check-php-security-floor.php');
+        self::assertFileExists($this->projectRoot . '/docker/ship/check-php-security-floor.php');
     }
 
     /**
@@ -575,13 +615,13 @@ final class InitCommandServiceSelectionTest extends TestCase
         self::assertStringContainsString('Nginx service name [webserver]', $tester->getDisplay());
         self::assertStringContainsString('Compose service name for redis [redis]', $tester->getDisplay());
         self::assertSame(['app' => 'billing-app', 'webserver' => 'billing-web', 'redis' => 'billing-cache'], $this->shipJson()['serviceNames']);
-        self::assertStringContainsString('billing-app:9000', (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf'));
+        self::assertStringContainsString('billing-app:9000', (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf'));
 
         $rerun = new CommandTester(new InitCommand($this->projectRoot, $registry));
         $rerun->setInputs(['', '', '', 'no', 'no', 'app', '', '', '', '', '8.4', '24']);
         self::assertSame(0, $rerun->execute([]));
         self::assertSame(['webserver' => 'billing-web', 'redis' => 'billing-cache'], $this->shipJson()['serviceNames']);
-        self::assertMatchesRegularExpression('/(?<![a-z0-9_-])app:9000/', (string) file_get_contents($this->projectRoot . '/ship/nginx/default.conf'));
+        self::assertMatchesRegularExpression('/(?<![a-z0-9_-])app:9000/', (string) file_get_contents($this->projectRoot . '/docker/ship/nginx/default.conf'));
     }
 
     public function test_only_the_app_name_is_prompted_when_no_optional_services_are_selected(): void

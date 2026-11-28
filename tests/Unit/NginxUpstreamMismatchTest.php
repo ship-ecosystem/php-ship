@@ -57,9 +57,9 @@ final class NginxUpstreamMismatchTest extends TestCase
     private function makeProjectRootWithPublishedNginxUpstream(string $appServiceName): string
     {
         $projectRoot = sys_get_temp_dir() . '/ship-nginx-upstream-test-' . bin2hex(random_bytes(8));
-        mkdir($projectRoot . '/ship/nginx', recursive: true);
+        mkdir($projectRoot . '/docker/ship/nginx', recursive: true);
         file_put_contents(
-            $projectRoot . '/ship/nginx/default.conf',
+            $projectRoot . '/docker/ship/nginx/default.conf',
             "location = /index.php {\n    set \$upstream_app {$appServiceName}:9000;\n}\n",
         );
 

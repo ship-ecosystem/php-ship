@@ -28,7 +28,7 @@ final class ComposeCommandTest extends TestCase
         $args = ComposeCommand::baseArgs($this->tmpDir);
 
         self::assertSame(
-            ['docker', 'compose', '-f', $this->tmpDir . '/ship/docker-compose.generated.yml', '--project-directory', $this->tmpDir],
+            ['docker', 'compose', '-f', $this->tmpDir . '/docker/ship/docker-compose.generated.yml', '--project-directory', $this->tmpDir],
             $args,
         );
     }
@@ -42,7 +42,7 @@ final class ComposeCommandTest extends TestCase
         self::assertSame(
             [
                 'docker', 'compose',
-                '-f', $this->tmpDir . '/ship/docker-compose.generated.yml',
+                '-f', $this->tmpDir . '/docker/ship/docker-compose.generated.yml',
                 '-f', $this->tmpDir . '/docker-compose.override.yml',
                 '--project-directory', $this->tmpDir,
             ],
@@ -60,7 +60,7 @@ final class ComposeCommandTest extends TestCase
         $args = ComposeCommand::baseArgs($this->tmpDir, includeOverride: false);
 
         self::assertSame(
-            ['docker', 'compose', '-f', $this->tmpDir . '/ship/docker-compose.generated.yml', '--project-directory', $this->tmpDir],
+            ['docker', 'compose', '-f', $this->tmpDir . '/docker/ship/docker-compose.generated.yml', '--project-directory', $this->tmpDir],
             $args,
         );
     }
@@ -74,7 +74,7 @@ final class ComposeCommandTest extends TestCase
         $args = ComposeCommand::baseArgs($this->tmpDir, composeFile: ComposeCommand::PRODUCTION_COMPOSE_FILE);
 
         self::assertSame(
-            ['docker', 'compose', '-f', $this->tmpDir . '/ship/docker-compose.production.yml', '--project-directory', $this->tmpDir],
+            ['docker', 'compose', '-f', $this->tmpDir . '/docker/ship/docker-compose.production.yml', '--project-directory', $this->tmpDir],
             $args,
         );
     }

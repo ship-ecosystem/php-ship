@@ -35,11 +35,11 @@ final class HelpCommand extends SymfonyHelpCommand
         $this->addOption('short', null, InputOption::VALUE_NONE, 'Skip argument descriptions');
         $this->setDescription('List available commands or show help for one command');
         $this->setHelp(<<<'HELP'
-            See all available commands with <info>php ship.php --help</info>.
+            See all available commands with <info>php ship --help</info>.
 
-            See a command's options and examples with <info>php ship.php help init</info> or <info>php ship.php init --help</info>.
+            See a command's options and examples with <info>php ship help init</info> or <info>php ship init --help</info>.
 
-            Use <info>php ship.php --help --format=json</info> for machine-readable output.
+            Use <info>php ship --help --format=json</info> for machine-readable output.
             HELP);
     }
 
@@ -101,7 +101,7 @@ final class HelpCommand extends SymfonyHelpCommand
             $groups['Other commands'] = $commands;
         }
 
-        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  php ship.php command [options] [arguments]', '']);
+        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  php ship command [options] [arguments]', '']);
         (new DescriptorHelper())->describe($output, new InputDefinition($application->getDefinition()->getOptions()));
         $output->writeln(['', '', '<comment>Available commands:</comment>']);
         foreach ($groups as $title => $group) {

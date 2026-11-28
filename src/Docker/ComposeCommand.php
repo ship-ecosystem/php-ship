@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ship\Docker;
 
+use Ship\Support\ProjectLayout;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -12,14 +13,32 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class ComposeCommand
 {
-    public const DEVELOPMENT_COMPOSE_FILE = 'ship/docker-compose.generated.yml';
+    public const DEVELOPMENT_COMPOSE_FILE = ProjectLayout::DOCKER_DIRECTORY . '/docker-compose.generated.yml';
 
     /**
      * `ship build`/`ship release` use their own compose file. Sharing the dev one would leave it
      * holding a production stack until the next `ship up`, and the exec-family commands would
      * target the wrong environment in the meantime.
      */
-    public const PRODUCTION_COMPOSE_FILE = 'ship/docker-compose.production.yml';
+    public const PRODUCTION_COMPOSE_FILE = ProjectLayout::DOCKER_DIRECTORY . '/docker-compose.production.yml';
+
+    /** Keep commands such as down and logs usable until the development stack is rebuilt. */
+    public static function developmentPath(string $projectRoot): string
+    {
+        $current = $projectRoot . '/' . self::DEVELOPMENT_COMPOSE_FILE;
+        if (is_file($current)) {
+            return $current;
+        }
+
+        foreach ([ProjectLayout::LEGACY_DIRECTORY, ProjectLayout::LEGACY_BACKUP] as $directory) {
+            $path = $projectRoot . '/' . $directory;
+            if (ProjectLayout::isPublishedDirectory($path) && is_file($path . '/docker-compose.generated.yml')) {
+                return $path . '/docker-compose.generated.yml';
+            }
+        }
+
+        return $current;
+    }
 
     /**
      * A docker-compose.override.yml at the project root is the standard Compose way to customize
@@ -31,9 +50,11 @@ final class ComposeCommand
      *
      * @return list<string>
      */
-    public static function baseArgs(string $projectRoot, bool $includeOverride = true, string $composeFile = self::DEVELOPMENT_COMPOSE_FILE): array
+    public static function baseArgs(string $projectRoot, bool $includeOverride = true, ?string $composeFile = null): array
     {
-        $args = ['docker', 'compose', '-f', $projectRoot . '/' . $composeFile];
+        $args = ['docker', 'compose', '-f', $composeFile === null
+            ? self::developmentPath($projectRoot)
+            : $projectRoot . '/' . $composeFile];
 
         $overridePath = $projectRoot . '/docker-compose.override.yml';
         if ($includeOverride && is_file($overridePath)) {
@@ -60,7 +81,7 @@ final class ComposeCommand
     public static function execPrefix(string $projectRoot, string $service): array
     {
         $prefix = [...self::baseArgs($projectRoot), 'exec'];
-        $generated = $projectRoot . '/' . self::DEVELOPMENT_COMPOSE_FILE;
+        $generated = self::developmentPath($projectRoot);
 
         if (!is_file($generated)) {
             return $prefix;

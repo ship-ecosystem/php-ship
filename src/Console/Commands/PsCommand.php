@@ -29,18 +29,18 @@ final class PsCommand extends Command
             List running and stopped containers in the development stack.
             Service names and options are passed to <info>docker compose ps</info>.
 
-              <info>php ship.php ps</info>
-              <info>php ship.php ps app</info>
-              <info>php ship.php ps --status running</info>
-              <info>php ship.php ps --format json</info>
+              <info>php ship ps</info>
+              <info>php ship ps app</info>
+              <info>php ship ps --status running</info>
+              <info>php ship ps --format json</info>
             HELP);
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        if (!is_file($this->projectRoot . '/' . ComposeCommand::DEVELOPMENT_COMPOSE_FILE)) {
+        if (!is_file(ComposeCommand::developmentPath($this->projectRoot))) {
             $output->writeln('<error>ship: The development Compose file is missing.</error>');
-            $output->writeln('Run `php ship.php up` to generate it and start the development stack.');
+            $output->writeln('Run `php ship up` to generate it and start the development stack.');
 
             return Command::FAILURE;
         }

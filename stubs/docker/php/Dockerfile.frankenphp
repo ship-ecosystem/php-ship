@@ -9,11 +9,11 @@ FROM node:${NODE_VERSION}-bookworm-slim AS node
 FROM dunglas/frankenphp:1-php${PHP_VERSION}-bookworm AS base
 
 # Refuses to build on a PHP patch release with known security vulnerabilities, or on an end-of-life
-# branch -- see ship/check-php-security-floor.php. PHP_SECURITY_FLOOR is set by the generated
+# branch -- see docker/ship/check-php-security-floor.php. PHP_SECURITY_FLOOR is set by the generated
 # compose file; empty skips the check.
 ARG PHP_VERSION
 ARG PHP_SECURITY_FLOOR=""
-COPY ship/check-php-security-floor.php /usr/local/share/ship/check-php-security-floor.php
+COPY docker/ship/check-php-security-floor.php /usr/local/share/ship/check-php-security-floor.php
 RUN SHIP_BASE_IMAGE="dunglas/frankenphp:1-php${PHP_VERSION}-bookworm" php /usr/local/share/ship/check-php-security-floor.php
 
 # The same unconditional extension set as the main Dockerfile.
@@ -27,7 +27,7 @@ RUN curl -fsSL "https://github.com/mlocati/docker-php-extension-installer/releas
     && echo "${INSTALL_PHP_EXTENSIONS_SHA256}  /usr/local/bin/install-php-extensions" | sha256sum -c - \
     && chmod +x /usr/local/bin/install-php-extensions
 
-COPY ship/install-ship-extension.sh /usr/local/share/ship/install-ship-extension.sh
+COPY docker/ship/install-ship-extension.sh /usr/local/share/ship/install-ship-extension.sh
 ARG REDIS_EXTENSION_VERSION=""
 RUN sh /usr/local/share/ship/install-ship-extension.sh redis "$REDIS_EXTENSION_VERSION"
 
@@ -63,13 +63,13 @@ WORKDIR /var/www/html
 FROM base AS dev
 ARG XDEBUG_EXTENSION_VERSION=""
 RUN sh /usr/local/share/ship/install-ship-extension.sh xdebug "$XDEBUG_EXTENSION_VERSION"
-COPY ship/dev/php.ini /usr/local/etc/php/conf.d/99-ship-dev.ini
+COPY docker/ship/dev/php.ini /usr/local/etc/php/conf.d/99-ship-dev.ini
 COPY --from=composer:2.10.3 /usr/bin/composer /usr/bin/composer
 # Git lets Composer detect new commits in local path repositories.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
-COPY ship/dev/entrypoint.sh /usr/local/bin/ship-entrypoint
+COPY docker/ship/dev/entrypoint.sh /usr/local/bin/ship-entrypoint
 RUN chmod +x /usr/local/bin/ship-entrypoint
 # ship.json's hostUser (opt-in): see the matching block in stubs/docker/php/Dockerfile. Uses
 # Debian's useradd/groupadd. "www-data" (33:33) already exists here, so a host UID of 33 reuses
@@ -106,15 +106,15 @@ FROM builder AS assets
 ARG VITE_ENV=""
 # The project's package manager (npm, yarn or pnpm), decided by ship (see Ship\Node\PackageManager).
 ARG PACKAGE_MANAGER=npm
-COPY ship/build-assets.sh /usr/local/bin/ship-build-assets
+COPY docker/ship/build-assets.sh /usr/local/bin/ship-build-assets
 RUN sh /usr/local/bin/ship-build-assets "$PACKAGE_MANAGER"
 
 # ---- prod --------------------------------------------------------------
 FROM base AS prod
-COPY ship/prod/php.ini /usr/local/etc/php/conf.d/99-ship-prod.ini
+COPY docker/ship/prod/php.ini /usr/local/etc/php/conf.d/99-ship-prod.ini
 COPY --from=assets /var/www/html /var/www/html
 # The generated entrypoint: see stubs/docker/php/Dockerfile.
-COPY ship/prod/entrypoint.sh /usr/local/bin/ship-entrypoint
+COPY docker/ship/prod/entrypoint.sh /usr/local/bin/ship-entrypoint
 RUN chmod +x /usr/local/bin/ship-entrypoint
 # OctaneFrankenPhpService sets SHIP_RUN_AS=www-data and the entrypoint drops to it, so Caddy's
 # state/certificate directories must be writable by www-data.

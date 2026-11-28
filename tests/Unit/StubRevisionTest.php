@@ -15,7 +15,7 @@ final class StubRevisionTest extends TestCase
     protected function setUp(): void
     {
         $this->projectRoot = sys_get_temp_dir() . '/ship-stub-revision-' . bin2hex(random_bytes(8));
-        mkdir($this->projectRoot . '/ship', recursive: true);
+        mkdir($this->projectRoot . '/docker/ship', recursive: true);
     }
 
     protected function tearDown(): void
@@ -39,10 +39,10 @@ final class StubRevisionTest extends TestCase
 
     public function test_the_required_revision_or_a_newer_one_is_fine(): void
     {
-        file_put_contents($this->projectRoot . '/ship/.stub-revision', StubRevision::REQUIRED . "\n");
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', StubRevision::REQUIRED . "\n");
         self::assertNull(StubRevision::problem($this->projectRoot));
 
-        file_put_contents($this->projectRoot . '/ship/.stub-revision', (StubRevision::REQUIRED + 1) . "\n");
+        file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', (StubRevision::REQUIRED + 1) . "\n");
         self::assertNull(StubRevision::problem($this->projectRoot));
     }
 }

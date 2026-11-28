@@ -11,6 +11,7 @@ use Ship\Frameworks\Frameworks;
 use Ship\Node\PackageManager;
 use Ship\Runtime\ProcessRunner;
 use Ship\Services\ServiceRegistry;
+use Ship\Support\ProjectLayout;
 use Ship\Support\StubRevision;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -79,7 +80,7 @@ final class ProductionBuildRunner
         $plan = ProductionImagePlan::plan($parsed['services'], $projectName, $appServiceName, $tagSuffix);
         $parsed['services'] = $plan['services'];
 
-        $composeDir = $projectRoot . '/ship';
+        $composeDir = $projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY;
         if (!is_dir($composeDir)) {
             mkdir($composeDir, recursive: true);
         }
@@ -143,7 +144,7 @@ final class ProductionBuildRunner
             ),
         );
 
-        $entrypointDir = $projectRoot . '/ship/prod';
+        $entrypointDir = $projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY . '/prod';
         if (!is_dir($entrypointDir)) {
             mkdir($entrypointDir, recursive: true);
         }

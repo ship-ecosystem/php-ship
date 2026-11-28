@@ -153,6 +153,6 @@ final class InitCommandReadExistingConfigTest extends TestCase
         self::assertSame(1, $exitCode);
         self::assertStringContainsString("ship.json can't be read", $tester->getDisplay());
         self::assertSame($broken, file_get_contents($this->projectRoot . '/ship.json'));
-        self::assertDirectoryDoesNotExist($this->projectRoot . '/ship');
+        self::assertDirectoryDoesNotExist($this->projectRoot . '/docker/ship');
     }
 }

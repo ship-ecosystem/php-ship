@@ -43,9 +43,9 @@ final class ReleaseCommand extends Command
      * Files ship writes into the project on every run, relative to the project root.
      */
     private const GENERATED_FILES = [
-        'ship/docker-compose.generated.yml',
+        'docker/ship/docker-compose.generated.yml',
         ComposeCommand::PRODUCTION_COMPOSE_FILE,
-        'ship/prod/entrypoint.sh',
+        'docker/ship/prod/entrypoint.sh',
     ];
 
     /**

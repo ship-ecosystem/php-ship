@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ship\Console\Commands;
 
+use FilesystemIterator;
 use Ship\Config\ShipConfig;
 use Ship\Console\Ui;
 use Ship\Contracts\FrameworkAdapter;
@@ -19,6 +20,7 @@ use Ship\Node\PackageManagerVersions;
 use Ship\Services\OctaneSwooleService;
 use Ship\Services\ServiceRegistry;
 use Ship\Support\PhpSecurityFloor;
+use Ship\Support\ProjectLayout;
 use Ship\Support\ShipVersion;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -28,7 +30,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-#[AsCommand(name: 'init', description: 'Select services and generate ship.json + docker-compose.yml')]
+#[AsCommand(name: 'init', description: 'Select services and publish the launcher and Docker files')]
 final class InitCommand extends Command
 {
     /** The "None" choice of a service menu. */
@@ -67,9 +69,19 @@ final class InitCommand extends Command
         if (is_file($path) && ShipConfig::tryFromFile($path) === null) {
             json_decode((string) file_get_contents($path));
             $output->writeln(sprintf(
-                '<error>ship: ship.json can\'t be read (%s), so `php ship.php init` stops rather than replace it and lose its settings. Fix it, or move it away to start over.</error>',
+                '<error>ship: ship.json can\'t be read (%s), so `php ship init` stops rather than replace it and lose its settings. Fix it, or move it away to start over.</error>',
                 json_last_error() === JSON_ERROR_NONE ? 'it isn\'t a JSON object' : json_last_error_msg(),
             ));
+
+            return Command::FAILURE;
+        }
+
+        $dockerDirectory = $this->projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY;
+        if (is_link($dockerDirectory)
+            || (file_exists($dockerDirectory) && !is_dir($dockerDirectory))
+            || (is_dir($dockerDirectory) && !ProjectLayout::isPublishedDirectory($dockerDirectory)
+                && (new FilesystemIterator($dockerDirectory))->valid())) {
+            $output->writeln('<error>ship: docker/ship is already in use. Move the existing path aside before initializing Ship.</error>');
 
             return Command::FAILURE;
         }
@@ -339,12 +351,20 @@ final class InitCommand extends Command
             processHttp: $processes['http'],
             processHealthchecks: $processes['healthchecks'],
         );
-        $launcherCreated = $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): bool {
+        [$legacyBackedUp, $launcherCreated] = $ui->working('Writing Ship configuration and Docker files', function () use ($config, $selected, $additionalServices): array {
             $config->toFile($this->projectRoot . '/ship.json');
             $this->publishStubs($selected, $additionalServices, $config->serviceNames['app'] ?? 'app');
 
-            return $this->publishLauncher();
+            return [$this->backupLegacyDockerDirectory(), $this->publishLauncher()];
         });
+
+        if ($legacyBackedUp) {
+            $ui->info('Moved the previous Docker files to docker/ship-legacy/. Copy any customizations you need into docker/ship/ and update old paths in your Compose override.');
+        }
+        $launcherAvailable = $launcherCreated || $this->hasProjectLauncher();
+        if (!$launcherAvailable) {
+            $ui->warning('Ship could not create the project launcher. Use `composer exec ship -- <command>` to run Ship.');
+        }
 
         foreach ($additionalServices as $instance) {
             $label = $this->groups()[$instance['group']][0] ?? $instance['group'];
@@ -376,12 +396,13 @@ final class InitCommand extends Command
             $needsSetupBeforeUp = $needsSetupBeforeUp || $setup['beforeUp'];
         }
         if ($launcherCreated) {
-            $ui->info('Created ship.php. Run commands with `php ship.php <command>`.');
+            $ui->info('Created ship. Run commands with `php ship <command>`.');
         }
 
+        $up = $launcherAvailable ? 'php ship up' : 'composer exec ship -- up';
         $ui->outro($needsSetupBeforeUp
-            ? 'Wrote ship.json and ship/. Run `php ship.php up` after completing the setup above.'
-            : 'Wrote ship.json and ship/. Run `php ship.php up` to build and start it.');
+            ? "Wrote ship.json and docker/ship/. Run `{$up}` after completing the setup above."
+            : "Wrote ship.json and docker/ship/. Run `{$up}` to build and start it.");
 
         return Command::SUCCESS;
     }
@@ -708,14 +729,14 @@ final class InitCommand extends Command
             self::showEnvSettings($ui, $path, $before[$index], $descriptions[$index]);
         }
         if (($application['descriptions']['APP_KEY'] ?? null) === 'Laravel' && ($current['APP_KEY'] ?? null) === '' && !isset($before[0]['APP_KEY'])) {
-            $ui->info('Run `php ship.php run php artisan key:generate` to set the local APP_KEY.');
+            $ui->info('Run `php ship run php artisan key:generate` to set the local APP_KEY.');
         }
         if (($application['descriptions']['SIGNING_KEY'] ?? null) === 'Tempest' && ($current['SIGNING_KEY'] ?? null) === '' && !isset($before[0]['SIGNING_KEY'])) {
-            $ui->info('Run `php ship.php run php tempest key:generate` to set the local SIGNING_KEY.');
+            $ui->info('Run `php ship run php tempest key:generate` to set the local SIGNING_KEY.');
         }
         $placeholders = array_filter($productionSettings, static fn (string $value): bool => $value === '');
         if (array_diff_key($placeholders, $before[2]) !== []) {
-            $ui->info('Set the new .env.production values for your deployment before running `php ship.php release`.');
+            $ui->info('Set the new .env.production values for your deployment before running `php ship release`.');
         }
     }
 
@@ -783,7 +804,7 @@ final class InitCommand extends Command
         }
 
         $ui->warning(sprintf(
-            'This project uses Vite. Its dev server (`php ship.php npm run dev`) needs one addition to %s '
+            'This project uses Vite. Its dev server (`php ship npm run dev`) needs one addition to %s '
             . 'to be reachable from your browser through Docker -- add this to the `server` option:',
             $configPath !== null ? basename($configPath) : 'vite.config.js',
         ));
@@ -980,7 +1001,7 @@ final class InitCommand extends Command
             'Silo publishes two images of the same release. The standard one is built on RHEL 9, '
                 . 'which requires a CPU with the x86-64-v2 instruction set: on an older CPU, or a '
                 . 'virtual machine that exposes a generic CPU model, its container fails to start. '
-                . 'The distroless one has no such requirement, but no shell either, so `php ship.php shell` '
+                . 'The distroless one has no such requirement, but no shell either, so `php ship shell` '
                 . 'can\'t open one in it.',
             'Pick distroless if any machine that will run this stack (yours, a teammate\'s, the '
                 . 'production server) might be affected. On Linux, check a machine with '
@@ -1056,7 +1077,7 @@ final class InitCommand extends Command
             self::PACKAGE_MANAGERS,
             $default,
             match (true) {
-                $current->problem() !== null => 'Mixed lockfiles; finish with php ship.php package-manager',
+                $current->problem() !== null => 'Mixed lockfiles; finish with php ship package-manager',
                 $current->tool() !== null => "The project uses {$current->tool()} now",
                 default => 'The project has no lockfile yet',
             },
@@ -1084,7 +1105,7 @@ final class InitCommand extends Command
 
             if ($spec === null) {
                 $ui->warning(sprintf(
-                    "Couldn't look up %s's current version (is the network down?), so package.json is unchanged. Run `php ship.php package-manager %s` after `php ship.php up` to %s.",
+                    "Couldn't look up %s's current version (is the network down?), so package.json is unchanged. Run `php ship package-manager %s` after `php ship up` to %s.",
                     $choice,
                     $choice,
                     $switching ? 'switch the project to it' : 'record it',
@@ -1098,13 +1119,13 @@ final class InitCommand extends Command
         }
 
         if ($switching) {
-            $ui->note("Switching the project to {$choice} removes the old lockfile and node_modules and reinstalls, in the container: run `php ship.php up`, then `php ship.php package-manager {$choice}`.");
+            $ui->note("Switching the project to {$choice} removes the old lockfile and node_modules and reinstalls, in the container: run `php ship up`, then `php ship package-manager {$choice}`.");
         }
     }
 
     /**
      * Copies the Dockerfile, php.ini overlays and (when needed) the nginx/garage config into the
-     * project's ship/ directory, and makes .dockerignore/.gitignore exclude secrets.
+     * project's docker/ship/ directory, and makes .dockerignore/.gitignore exclude secrets.
      *
      * @param array<string, string> $selected
      * @param list<array{group: string, service: string, name: string}> $additionalServices
@@ -1113,12 +1134,12 @@ final class InitCommand extends Command
     {
         $filesystem = new Filesystem();
         $packageRoot = dirname(__DIR__, 3);
-        $target = $this->projectRoot . '/ship';
+        $target = $this->projectRoot . '/' . ProjectLayout::DOCKER_DIRECTORY;
 
         $filesystem->mirror($packageRoot . '/stubs/docker/php', $target, options: ['override' => true]);
 
         // nginx is only needed without an Octane runtime (see ComposeFileBuilder::baseServices()).
-        // It builds through ship/Dockerfile, so only its config is published.
+        // It builds through docker/ship/Dockerfile, so only its config is published.
         if (! isset($selected['runtime'])) {
             $filesystem->mkdir($target . '/nginx');
             $filesystem->copy(
@@ -1158,9 +1179,29 @@ final class InitCommand extends Command
         $this->ensureGitignoreExcludesSecrets();
     }
 
+    private function backupLegacyDockerDirectory(): bool
+    {
+        $legacy = $this->projectRoot . '/' . ProjectLayout::LEGACY_DIRECTORY;
+        $backup = $this->projectRoot . '/' . ProjectLayout::LEGACY_BACKUP;
+        if (!ProjectLayout::isPublishedDirectory($legacy) || file_exists($backup) || is_link($backup)) {
+            return false;
+        }
+
+        (new Filesystem())->rename($legacy, $backup);
+
+        return true;
+    }
+
+    private function hasProjectLauncher(): bool
+    {
+        $path = $this->projectRoot . '/ship';
+
+        return is_file($path) && str_contains((string) file_get_contents($path, length: 256), '// Project launcher generated by PHP Ship.');
+    }
+
     private function publishLauncher(): bool
     {
-        $path = $this->projectRoot . '/ship.php';
+        $path = $this->projectRoot . '/ship';
         if (file_exists($path) || is_link($path)) {
             return false;
         }

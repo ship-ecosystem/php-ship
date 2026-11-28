@@ -61,9 +61,9 @@ final class ProxyCommand extends Command
             }
         }
 
-        if (!is_file($this->projectRoot . '/' . ComposeCommand::DEVELOPMENT_COMPOSE_FILE)) {
+        if (!is_file(ComposeCommand::developmentPath($this->projectRoot))) {
             $output->writeln("<comment>ship: warning: {$this->getName()} needs the development container.</comment>");
-            $output->writeln("Run `php ship.php run {$this->binary} …` for a one-off command before `php ship.php up`.");
+            $output->writeln("Run `php ship run {$this->binary} …` for a one-off command before `php ship up`.");
 
             return Command::FAILURE;
         }

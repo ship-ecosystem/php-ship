@@ -29,7 +29,7 @@ final class StackHealthTest extends TestCase
     public function test_healthy_stack_has_no_problems(): void
     {
         $report = StackHealth::diagnose(
-            ['app' => ['build' => ['dockerfile' => 'ship/Dockerfile']], 'postgres' => ['image' => 'postgres:17']],
+            ['app' => ['build' => ['dockerfile' => 'docker/ship/Dockerfile']], 'postgres' => ['image' => 'postgres:17']],
             [
                 'app' => ['Service' => 'app', 'State' => 'running'],
                 'postgres' => ['Service' => 'postgres', 'State' => 'running', 'Health' => 'healthy'],
@@ -38,7 +38,7 @@ final class StackHealthTest extends TestCase
 
         self::assertSame([], $report['problems']);
         self::assertSame([
-            ['name' => 'app', 'image' => 'built from ship/Dockerfile', 'state' => 'running', 'health' => ''],
+            ['name' => 'app', 'image' => 'built from docker/ship/Dockerfile', 'state' => 'running', 'health' => ''],
             ['name' => 'postgres', 'image' => 'postgres:17', 'state' => 'running', 'health' => 'healthy'],
         ], $report['services']);
     }
@@ -74,7 +74,7 @@ final class StackHealthTest extends TestCase
             $tester = new CommandTester(new DoctorCommand($root, new ProcessRunner()));
 
             self::assertSame(1, $tester->execute([]));
-            self::assertStringContainsString('run `php ship.php up`', $tester->getDisplay());
+            self::assertStringContainsString('run `php ship up`', $tester->getDisplay());
             self::assertMatchesRegularExpression('/Project\s+PHP\s+Node\.js/', $tester->getDisplay());
             self::assertMatchesRegularExpression('/ship-doctor-test-[a-f0-9]+\s+8\.4\s+24/', $tester->getDisplay());
         } finally {
