@@ -218,6 +218,37 @@ final class PortPublishingTest extends TestCase
         self::assertSame(['development' => [], 'production' => []], ShipConfig::fromFile($path)->portPublishing);
     }
 
+    public function test_garage_admin_ui_is_a_separate_port_in_both_environments(): void
+    {
+        $config = new ShipConfig(
+            phpVersion: '8.5',
+            services: ['storage' => 'garage'],
+            portPublishing: [
+                'development' => ['garage:3900', 'garage:3903'],
+                'production' => ['garage:3903'],
+            ],
+        );
+        $config->toFile($this->projectRoot . '/ship.json');
+        $tester = $this->init();
+        $tester->setInputs(['']);
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Garage S3 API (garage)', $tester->getDisplay());
+        self::assertStringContainsString('Garage admin UI and API (garage)', $tester->getDisplay());
+
+        $saved = ShipConfig::fromFile($this->projectRoot . '/ship.json');
+        self::assertSame($config->portPublishing, $saved->portPublishing);
+        $builder = new ComposeFileBuilder(new ServiceRegistry(ServiceRegistry::defaults()));
+        $dev = Yaml::parse($builder->build($saved, ShipEnvironment::Development))['services'];
+        $prod = Yaml::parse($builder->build($saved, ShipEnvironment::Production))['services'];
+
+        self::assertSame([
+            '127.0.0.1:${GARAGE_HOST_PORT_3900:-3900}:3900',
+            '127.0.0.1:${GARAGE_HOST_PORT_3903:-3903}:3903',
+        ], $dev['garage']['ports']);
+        self::assertSame(['${GARAGE_HOST_PORT_3903:-3903}:3903'], $prod['garage']['ports']);
+    }
+
     private function init(): CommandTester
     {
         return new CommandTester(new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults())));

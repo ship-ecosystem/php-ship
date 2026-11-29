@@ -575,6 +575,8 @@ final class InitCommand extends Command
             }
 
             $role = match ([$key, $port['target']]) {
+                ['garage', '3900'] => 'Garage S3 API',
+                ['garage', '3903'] => 'Garage admin UI and API',
                 ['seaweedfs', '8333'] => 'SeaweedFS S3 API',
                 ['seaweedfs', '8888'] => 'SeaweedFS filer UI',
                 ['meilisearch', '7700'] => 'Meilisearch API and search preview',

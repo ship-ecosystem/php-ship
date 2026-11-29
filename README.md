@@ -797,6 +797,11 @@ plain, readable JSON document:
   access, set `SEAWEEDFS_HOST_PORT_8888=127.0.0.1:8888` in
   `.env.production`. Meilisearch serves its API and search preview on the
   same port (7700), so both use one entry.
+  Garage serves its built-in admin UI and API on port 3903, with a separate
+  S3 port (3900). Re-run `php ship init` in existing projects to publish
+  the updated Garage Dockerfile and select **Garage admin UI and API** in
+  either environment. Log in with `GARAGE_ADMIN_TOKEN`. For production,
+  use a private connection or an HTTPS reverse proxy for the admin port.
 - `deployCommands` — shell commands meant to run exactly once per deploy,
   **before** the app services start:
   ```json
