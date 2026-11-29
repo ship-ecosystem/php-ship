@@ -469,7 +469,7 @@ final class InitCommand extends Command
         $site = array_filter($available, static fn (array $port): bool => $port['variable'] === 'APP_PORT');
         $options = [];
         foreach ($site + $available as $id => $port) {
-            $options[$id] = self::portLabel($port) . ' · ' . $port['target'] . '/' . strtoupper($port['protocol']);
+            $options[$id] = self::portLabel($port, $config) . ' · ' . $port['target'] . '/' . strtoupper($port['protocol']);
         }
         $defaults = is_array($previous) ? array_filter($previous, is_string(...))
             : $this->initialPortSelection($builder, $config, $existing, $environment, array_keys($site));
@@ -526,7 +526,7 @@ final class InitCommand extends Command
             if ($default !== $preference['port']) {
                 $hint .= " · {$preference['port']} is already assigned";
             }
-            $label = ucfirst($environment->value) . ' host port for ' . self::portLabel($port);
+            $label = ucfirst($environment->value) . ' host port for ' . self::portLabel($port, $config);
             $answer = $ui->text($label, default: (string) $default, hint: $hint, validate: static function (string $value) use ($claimed, $protocol): ?string {
                 $number = PortPublishing::number(trim($value));
                 if ($number === null) {
@@ -554,7 +554,7 @@ final class InitCommand extends Command
     }
 
     /** @param Port $port */
-    private static function portLabel(array $port): string
+    private static function portLabel(array $port, ShipConfig $config): string
     {
         $role = match ($port['variable']) {
             'APP_PORT' => 'App HTTP',
@@ -562,6 +562,25 @@ final class InitCommand extends Command
             'VITE_PORT' => 'Vite',
             default => null,
         };
+
+        if ($role === null) {
+            $name = array_search($port['service'], $config->serviceNames, true);
+            $name = is_string($name) ? $name : $port['service'];
+            $key = in_array($name, $config->services, true) ? $name : null;
+            foreach ($config->additionalServices as $instance) {
+                if ($name === $instance['service'] . '-' . $instance['name']) {
+                    $key = $instance['service'];
+                    break;
+                }
+            }
+
+            $role = match ([$key, $port['target']]) {
+                ['seaweedfs', '8333'] => 'SeaweedFS S3 API',
+                ['seaweedfs', '8888'] => 'SeaweedFS filer UI',
+                ['meilisearch', '7700'] => 'Meilisearch API and search preview',
+                default => null,
+            };
+        }
 
         return $role === null ? $port['service'] : "{$role} ({$port['service']})";
     }
@@ -588,7 +607,7 @@ final class InitCommand extends Command
                 $host = PortPublishing::number($number) === null ? 'auto' : $address . $number;
                 $target = PortPublishing::number($settings[$port['targetVariable'] ?? ''] ?? '') ?? $port['target'];
                 $binding = $environment->isDevelopment() ? '127.0.0.1:' . $host : $host;
-                $rows[] = [ucfirst($environment->value), self::portLabel($port), $binding, $target . '/' . strtoupper($port['protocol'])];
+                $rows[] = [ucfirst($environment->value), self::portLabel($port, $config), $binding, $target . '/' . strtoupper($port['protocol'])];
             }
         }
         $ui->table(['Environment', 'Service', 'Host binding', 'Container port'], $rows);

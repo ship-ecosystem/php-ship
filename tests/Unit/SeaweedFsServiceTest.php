@@ -14,13 +14,14 @@ final class SeaweedFsServiceTest extends TestCase
      * The image resolves "localhost" to ::1 first, which nothing listens on, so the healthcheck
      * must target 127.0.0.1.
      */
-    public function test_the_healthcheck_targets_the_ipv4_loopback_address_explicitly(): void
+    public function test_the_healthcheck_waits_for_the_master_and_filer_on_ipv4_loopback(): void
     {
         $fragment = (new SeaweedFsService())->composeFragment(ShipEnvironment::Development);
 
         $test = implode(' ', $fragment['seaweedfs']['healthcheck']['test']);
 
-        self::assertStringContainsString('127.0.0.1', $test);
+        self::assertStringContainsString('http://127.0.0.1:9333/cluster/status', $test);
+        self::assertStringContainsString('http://127.0.0.1:8888/readyz', $test);
         self::assertStringNotContainsString('localhost', $test);
     }
 

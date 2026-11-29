@@ -791,6 +791,12 @@ plain, readable JSON document:
   The earlier `publishPorts` boolean still works on projects without
   `portPublishing`. An interactive `php ship init` starts with their current
   generated mappings selected and saves the resulting lists.
+  Select **SeaweedFS filer UI** (8888) separately from **SeaweedFS S3 API**
+  (8333) in either environment. The filer also accepts file writes and uses
+  separate access controls from the S3 gateway. For private production
+  access, set `SEAWEEDFS_HOST_PORT_8888=127.0.0.1:8888` in
+  `.env.production`. Meilisearch serves its API and search preview on the
+  same port (7700), so both use one entry.
 - `deployCommands` — shell commands meant to run exactly once per deploy,
   **before** the app services start:
   ```json

@@ -170,6 +170,45 @@ final class PortPublishingTest extends TestCase
         self::assertFalse($config->publishPorts);
     }
 
+    public function test_storage_and_search_interfaces_can_be_selected_in_each_environment(): void
+    {
+        $config = new ShipConfig(
+            phpVersion: '8.5',
+            services: ['storage' => 'seaweedfs', 'search' => 'meilisearch'],
+            additionalServices: [['group' => 'storage', 'service' => 'seaweedfs', 'name' => 'archive']],
+            serviceNames: ['seaweedfs' => 'files', 'seaweedfs-archive' => 'archive'],
+            portPublishing: [
+                'development' => ['files:8333', 'files:8888', 'meilisearch:7700'],
+                'production' => ['archive:8888', 'meilisearch:7700'],
+            ],
+        );
+        $config->toFile($this->projectRoot . '/ship.json');
+        $tester = $this->init();
+        $tester->setInputs(['']);
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('SeaweedFS filer UI (files)', $tester->getDisplay());
+        self::assertStringContainsString('SeaweedFS filer UI (archive)', $tester->getDisplay());
+        self::assertStringContainsString('SeaweedFS S3 API (files)', $tester->getDisplay());
+        self::assertStringContainsString('Meilisearch API and search preview (meilisearch)', $tester->getDisplay());
+
+        $saved = ShipConfig::fromFile($this->projectRoot . '/ship.json');
+        self::assertEqualsCanonicalizing($config->portPublishing, $saved->portPublishing);
+        $builder = new ComposeFileBuilder(new ServiceRegistry(ServiceRegistry::defaults()));
+        $dev = Yaml::parse($builder->build($saved, ShipEnvironment::Development))['services'];
+        $prod = Yaml::parse($builder->build($saved, ShipEnvironment::Production))['services'];
+
+        self::assertSame([
+            '127.0.0.1:${FILES_HOST_PORT_8333:-8333}:8333',
+            '127.0.0.1:${FILES_HOST_PORT_8888:-8888}:8888',
+        ], $dev['files']['ports']);
+        self::assertSame(['${ARCHIVE_HOST_PORT_8888:-8888}:8888'], $prod['archive']['ports']);
+        self::assertSame(['127.0.0.1:${MEILISEARCH_HOST_PORT_7700:-7700}:7700'], $dev['meilisearch']['ports']);
+        self::assertSame(['${MEILISEARCH_HOST_PORT_7700:-7700}:7700'], $prod['meilisearch']['ports']);
+        self::assertArrayNotHasKey('ports', $dev['archive']);
+        self::assertArrayNotHasKey('ports', $prod['files']);
+    }
+
     public function test_bad_explicit_config_cannot_fall_back_to_the_legacy_public_setting(): void
     {
         $path = $this->projectRoot . '/ship.json';

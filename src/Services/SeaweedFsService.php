@@ -42,7 +42,7 @@ final class SeaweedFsService implements ServiceDefinition
 
         return [
             $name => [
-                'expose' => [8333],
+                'expose' => [8333, 8888],
                 ...ServiceImage::patched('ghcr.io/chrislusf/seaweedfs:4.47', 'apk upgrade --no-cache'),
                 // Replaces the image's ENTRYPOINT (the `weed` binary) so the identity file can be
                 // generated at boot.
@@ -72,7 +72,11 @@ final class SeaweedFsService implements ServiceDefinition
                 'healthcheck' => [
                     // 127.0.0.1, not "localhost": the image resolves ::1 first, which nothing
                     // listens on.
-                    'test' => ['CMD', 'wget', '-q', '-O', '-', 'http://127.0.0.1:9333/cluster/status'],
+                    'test' => [
+                        'CMD-SHELL',
+                        'wget -q -O /dev/null http://127.0.0.1:9333/cluster/status'
+                            . ' && wget -q -O /dev/null http://127.0.0.1:8888/readyz',
+                    ],
                     'interval' => '10s',
                     'timeout' => '5s',
                     'retries' => 5,
