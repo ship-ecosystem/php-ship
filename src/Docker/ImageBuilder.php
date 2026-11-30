@@ -7,6 +7,7 @@ namespace Ship\Docker;
 use Ship\Runtime\ProcessRunner;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Terminal;
 use Symfony\Component\Process\Process;
 
 final class ImageBuilder
@@ -43,12 +44,22 @@ final class ImageBuilder
             && stream_isatty(STDIN) && stream_isatty(STDOUT)
             && getenv('TERM') !== 'dumb' && getenv('CI') === false;
         $progress = null;
+        $activity = '';
+        $partial = [Process::OUT => '', Process::ERR => ''];
+        $clearLine = "\r\e[2K";
+        $clearDisplay = $clearLine . "\e[1A" . $clearLine;
         try {
             if ($animate) {
                 $frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
                 $frame = 0;
-                $progress = static function () use ($output, $message, $frames, &$frame): void {
-                    $output->write("\r\e[2K" . $frames[$frame++ % count($frames)] . ' ' . $message, options: OutputInterface::OUTPUT_RAW);
+                $terminal = new Terminal();
+                $progress = static function () use ($output, $message, $frames, $terminal, $clearLine, $clearDisplay, &$frame, &$activity): void {
+                    // Leave one column free so neither row can wrap and move the cursor.
+                    $width = max(1, $terminal->getWidth() - 1);
+                    $prefix = $frame === 0 ? $clearLine : $clearDisplay;
+                    $title = mb_strimwidth($frames[$frame++ % count($frames)] . ' ' . $message, 0, $width, '…', 'UTF-8');
+                    $detail = mb_strimwidth('  ' . $activity, 0, $width, '…', 'UTF-8');
+                    $output->write($prefix . $title . "\n" . $clearLine . "\e[2m" . $detail . "\e[0m", options: OutputInterface::OUTPUT_RAW);
                 };
                 $progress();
             } else {
@@ -56,12 +67,15 @@ final class ImageBuilder
             }
 
             try {
-                $exitCode = $this->runner->runBuild($command, $cwd, $env, static function (string $type, string $chunk) use ($log): void {
+                $exitCode = $this->runner->runBuild($command, $cwd, $env, static function (string $type, string $chunk) use ($log, $animate, &$partial, &$activity): void {
                     fwrite($log, $chunk);
+                    if ($animate) {
+                        $activity = self::recentActivity($partial[$type], $chunk) ?? $activity;
+                    }
                 }, $progress);
             } finally {
                 if ($animate) {
-                    $output->writeln("\r\e[2K" . $message, OutputInterface::OUTPUT_RAW);
+                    $output->writeln($clearDisplay . $message, OutputInterface::OUTPUT_RAW);
                 }
             }
 
@@ -76,6 +90,22 @@ final class ImageBuilder
         } finally {
             fclose($log);
         }
+    }
+
+    private static function recentActivity(string &$partial, string $chunk): ?string
+    {
+        // Read the newest nonempty line, including a line still arriving across callbacks.
+        $lines = explode("\n", str_replace("\r", "\n", $partial . $chunk));
+        $partial = substr($lines[array_key_last($lines)], -8192);
+        foreach (array_reverse($lines) as $line) {
+            $line = preg_replace('/\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\[[0-?]*[ -\/]*[@-~])/', '', $line) ?? '';
+            $line = trim(preg_replace('/\p{Cc}/u', ' ', mb_scrub($line, 'UTF-8')) ?? '');
+            if ($line !== '') {
+                return $line;
+            }
+        }
+
+        return null;
     }
 
     /**

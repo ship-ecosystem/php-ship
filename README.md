@@ -299,8 +299,9 @@ before the command name (`php ship -q npm install`).
 
 ### Image build output
 
-Ship shows a spinner while Docker builds images and a plain progress line in
-CI or without an interactive terminal. Docker still uses its build cache.
+Ship shows a spinner and the latest Docker build output on a dimmed line
+below it. CI and non-interactive sessions show a plain progress line. Docker
+still uses its build cache.
 Successful build logs are hidden by default. A failed build prints Docker's
 diagnostics and returns Docker's exit code.
 

@@ -39,6 +39,15 @@ final class DevelopmentRunTest extends TestCase
                 exit(0);
             }
             if (in_array('build', $args, true)) {
+                if (getenv('SHIP_TEST_BUILD_PROGRESS') === '1') {
+                    echo "\e[31m#8 Installing packages\e[0m\n";
+                    usleep(200_000);
+                    fwrite(STDERR, '#9 Exporting');
+                    usleep(120_000);
+                    fwrite(STDERR, ' layers ' . str_repeat('界', 80) . "\r\n");
+                    usleep(200_000);
+                    exit(0);
+                }
                 echo "#8 CACHED\n";
                 fwrite(STDERR, "Build stderr <detail>\n");
                 exit(getenv('SHIP_TEST_BUILD_FAIL') === '1' ? 37 : 0);
@@ -148,6 +157,41 @@ final class DevelopmentRunTest extends TestCase
         [$build, $startup] = $this->calls();
         self::assertSame(['--progress', 'plain', 'build'], array_slice($build['args'], -3));
         self::assertSame(['up', '--no-build', '-d'], array_slice($startup['args'], -3));
+    }
+
+    public function test_interactive_build_shows_dimmed_activity_before_starting_containers(): void
+    {
+        if (!Process::isPtySupported()) {
+            self::markTestSkipped('This test needs a pseudo-terminal.');
+        }
+
+        $compose = $this->projectRoot . '/docker/ship/docker-compose.generated.yml';
+        file_put_contents($compose, 'services: {}');
+        $script = <<<'PHP'
+            require $argv[1];
+            $builder = new \Ship\Docker\ImageBuilder(new \Ship\Runtime\ProcessRunner());
+            $output = new \Symfony\Component\Console\Output\ConsoleOutput(decorated: true);
+            $status = $builder->build(['docker', 'compose', '-f', $argv[2]], getcwd(), 'Building development images…', $output);
+            echo "Container client-app Starting\n";
+            exit($status);
+            PHP;
+        $process = new Process([PHP_BINARY, '-r', $script, dirname(__DIR__, 2) . '/vendor/autoload.php', $compose], $this->projectRoot, [
+            'PATH' => $this->projectRoot . '/bin' . PATH_SEPARATOR . getenv('PATH'),
+            'TERM' => 'xterm',
+            'CI' => false,
+            'COLUMNS' => '55',
+            'SHIP_TEST_BUILD_PROGRESS' => '1',
+        ]);
+        $process->setPty(true);
+        $process->run();
+
+        $output = $process->getOutput();
+        self::assertSame(0, $process->getExitCode(), $output . $process->getErrorOutput());
+        self::assertStringContainsString("\e[2m  #8 Installing packages\e[0m", $output);
+        self::assertMatchesRegularExpression('/\x1b\[2m  #9 Exporting layers 界+…\x1b\[0m/u', $output);
+        self::assertStringNotContainsString("\e[31m#8", $output);
+        self::assertStringNotContainsString(str_repeat('界', 80), $output);
+        self::assertMatchesRegularExpression('/\x1b\[1A\r\x1b\[2KBuilding development images…\r?\nContainer client-app Starting/', $output);
     }
 
     public function test_up_keeps_the_built_local_tag_without_changing_image_only_pull_policies(): void
