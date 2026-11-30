@@ -45,13 +45,15 @@ final class DevelopmentRun
         }
         $user = HostUser::detect();
         $buildUser = $config->hostUser && !MutagenSync::isEnabled() ? $user : null;
+        $projectName = ProjectName::resolve($config, $this->projectRoot);
+        $appService = $config->serviceNames['app'] ?? 'app';
         // The temporary container writes directly to the project, even when the running stack
         // normally reads from a Mutagen volume that may not have been initialized yet.
         $compose = (new ComposeFileBuilder($this->registry))->build(
             $config,
             ShipEnvironment::Development,
             hostUser: $buildUser,
-            projectName: ProjectName::resolve($config, $this->projectRoot),
+            projectName: $projectName,
             projectRoot: $this->projectRoot,
         );
 
@@ -69,9 +71,19 @@ final class DevelopmentRun
                 return 1;
             }
 
+            $prefix = ComposeCommand::baseArgs($this->projectRoot, composeFile: ProjectLayout::DOCKER_DIRECTORY . '/' . basename($path));
+            $builder = new ImageBuilder($this->runner);
+            $build = $builder->build($prefix, $this->projectRoot, "Building the development app image for {$projectName}…", $output, [$appService]);
+            if ($build !== 0) {
+                return $build;
+            }
+            $pullArgs = $builder->runPullArgs($prefix, $this->projectRoot, $output, $appService);
+            if (is_int($pullArgs)) {
+                return $pullArgs;
+            }
+
             $name = 'ship-run-' . bin2hex(random_bytes(12));
-            $arguments = [...ComposeCommand::baseArgs($this->projectRoot, composeFile: ProjectLayout::DOCKER_DIRECTORY . '/' . basename($path)),
-                'run', '--interactive', '--rm', '--no-deps', '--build', '--name', $name, '--entrypoint', '/bin/sh'];
+            $arguments = [...$prefix, 'run', '--interactive', '--rm', '--no-deps', ...$pullArgs, '--name', $name, '--entrypoint', '/bin/sh'];
             if (!stream_isatty(STDIN) || !stream_isatty(STDOUT)) {
                 $arguments[] = '-T';
             }
@@ -89,7 +101,7 @@ final class DevelopmentRun
             $result = null;
             try {
                 $result = $this->runner->runInteractive(
-                    [...$arguments, $config->serviceNames['app'] ?? 'app', '-c', 'exec "$@"', 'ship-run', ...$command],
+                    [...$arguments, $appService, '-c', 'exec "$@"', 'ship-run', ...$command],
                     $this->projectRoot,
                 );
 

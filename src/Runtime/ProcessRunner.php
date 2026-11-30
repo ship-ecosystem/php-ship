@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ship\Runtime;
 
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
@@ -36,6 +37,44 @@ final class ProcessRunner
         return $process->run(function (string $type, string $buffer): void {
             fwrite($type === Process::ERR ? STDERR : STDOUT, $buffer);
         });
+    }
+
+    /**
+     * Runs a build without attaching the terminal's input. The caller owns output and progress.
+     *
+     * @param list<string> $command
+     * @param ?array<string, string> $env
+     * @param callable('out'|'err', string): void $onOutput
+     * @param ?callable(): void $onProgress
+     */
+    public function runBuild(array $command, string $cwd, ?array $env, callable $onOutput, ?callable $onProgress): int
+    {
+        $process = new Process($command, $cwd, $env, timeout: null);
+        $callback = static function (string $type, string $chunk) use ($process, $onOutput): void {
+            if ($type === Process::ERR) {
+                $onOutput(Process::ERR, $chunk);
+                $process->clearErrorOutput();
+            } else {
+                $onOutput(Process::OUT, $chunk);
+                $process->clearOutput();
+            }
+        };
+
+        try {
+            if ($onProgress === null) {
+                return $process->run($callback);
+            }
+
+            $process->start($callback);
+            while ($process->isRunning()) {
+                $onProgress();
+                usleep(80_000);
+            }
+
+            return $process->wait();
+        } catch (ProcessSignaledException) {
+            return 128 + $process->getTermSignal();
+        }
     }
 
     /**

@@ -36,7 +36,7 @@ final class ProductionBuildRunner
      * @return array{
      *     composeServices: array<string, array<string, mixed>>,
      *     images: list<array{tag: string, canonicalService: string, members: list<string>}>,
-     * }|null null on a build failure, already reported to $output
+     * }|int exit code on a build failure, already reported to $output
      */
     public function build(
         ShipConfig $config,
@@ -46,14 +46,14 @@ final class ProductionBuildRunner
         string $projectName,
         string $tagSuffix,
         OutputInterface $output,
-    ): ?array {
+    ): array|int {
         // The generated compose file relies on the published stubs (see StubRevision); building
         // against older ones would ship images it doesn't match.
         $stubProblem = StubRevision::problem($projectRoot, $config->services['runtime'] ?? null);
         if ($stubProblem !== null) {
             $output->writeln("<error>ship: {$stubProblem}</error>");
 
-            return null;
+            return Command::FAILURE;
         }
 
         // The asset build installs and builds with the project's own package manager, so a mixed
@@ -63,7 +63,7 @@ final class ProductionBuildRunner
         if ($packageManagerProblem !== null) {
             $output->writeln("<error>ship: {$packageManagerProblem}</error>");
 
-            return null;
+            return Command::FAILURE;
         }
 
         // Re-applied at build time, when `COPY . .` runs, in case .dockerignore was edited or
@@ -104,21 +104,20 @@ final class ProductionBuildRunner
         $buildEnv[ViteBuildEnv::VARIABLE] = ViteBuildEnv::render($buildEnv);
         $buildEnv[PackageManager::BUILD_VARIABLE] = (string) $packageManager->buildTool();
 
-        $result = $this->runner->runInteractive(
+        $result = (new ImageBuilder($this->runner))->build(
             // No override file and the production compose file: see ComposeCommand::baseArgs().
-            [
-                ...ComposeCommand::baseArgs($projectRoot, includeOverride: false, composeFile: ComposeCommand::PRODUCTION_COMPOSE_FILE),
-                'build',
-                ...$canonicalServices,
-            ],
+            ComposeCommand::baseArgs($projectRoot, includeOverride: false, composeFile: ComposeCommand::PRODUCTION_COMPOSE_FILE),
             $projectRoot,
+            "Building production images for {$projectName}…",
+            $output,
+            $canonicalServices,
             $buildEnv,
         );
 
         if ($result !== Command::SUCCESS) {
             $output->writeln('<error>ship: building one or more production images failed -- see the output above.</error>');
 
-            return null;
+            return $result;
         }
 
         foreach ($plan['images'] as $image) {

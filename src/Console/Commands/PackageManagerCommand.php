@@ -125,7 +125,7 @@ final class PackageManagerCommand extends Command
         if ($exitCode !== 0) {
             $output->writeln("<error>ship: switching to {$tool} failed (exit code {$exitCode}).</error>");
 
-            return Command::FAILURE;
+            return $exitCode;
         }
 
         $after = PackageManager::inspect($this->projectRoot);

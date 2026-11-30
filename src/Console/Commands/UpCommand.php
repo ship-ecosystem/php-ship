@@ -11,6 +11,7 @@ use Ship\Docker\ComposeCommand;
 use Ship\Docker\ComposeFileBuilder;
 use Ship\Docker\EnvFile;
 use Ship\Docker\HostUser;
+use Ship\Docker\ImageBuilder;
 use Ship\Docker\MySqlUsernameGuard;
 use Ship\Docker\NginxUpstreamMismatch;
 use Ship\Docker\ProjectName;
@@ -105,13 +106,14 @@ final class UpCommand extends Command
         $mutagenSync = MutagenSync::isEnabled();
 
         $hostUser = $this->resolveHostUser($config, $mutagenSync, $output);
+        $projectName = ProjectName::resolve($config, $this->projectRoot);
 
         $compose = (new ComposeFileBuilder($registry))->build(
             $config,
             ShipEnvironment::Development,
             $mutagenSync,
             $hostUser,
-            ProjectName::resolve($config, $this->projectRoot),
+            $projectName,
             $this->projectRoot,
         );
 
@@ -122,8 +124,26 @@ final class UpCommand extends Command
             return Command::FAILURE;
         }
 
+        $prefix = ComposeCommand::baseArgs($this->projectRoot);
+        $builder = new ImageBuilder($this->runner);
+        $result = $builder->build(
+            $prefix,
+            $this->projectRoot,
+            "Building development images for {$projectName}…",
+            $output,
+        );
+        if ($result !== Command::SUCCESS) {
+            return $result;
+        }
+
+        return $builder->startBuiltStack($prefix, $this->projectRoot, $output, fn (array $startupPrefix): int => $this->startStack($startupPrefix, $compose, $config, $mutagenSync, $output));
+    }
+
+    /** @param list<string> $prefix */
+    private function startStack(array $prefix, string $compose, ShipConfig $config, bool $mutagenSync, OutputInterface $output): int
+    {
         $result = $this->runner->runInteractive(
-            [...ComposeCommand::baseArgs($this->projectRoot), 'up', '--build', '-d'],
+            [...$prefix, 'up', '--no-build', '-d'],
             $this->projectRoot,
         );
 
@@ -141,7 +161,7 @@ final class UpCommand extends Command
             }
         }
 
-        $result = $this->ensureEveryServiceStarted($compose, $output);
+        $result = $this->ensureEveryServiceStarted($prefix, $compose, $output);
 
         if ($result !== Command::SUCCESS) {
             return $result;
@@ -200,11 +220,13 @@ final class UpCommand extends Command
     }
 
     /**
-     * `docker compose up --build -d` exiting 0 doesn't guarantee every service started: under
+     * `docker compose up -d` exiting 0 doesn't guarantee every service started: under
      * several simultaneous image builds, Compose can leave one at "Created". One retry fixes that;
      * a service still not running afterwards is reported as a failure.
+     *
+     * @param list<string> $prefix
      */
-    private function ensureEveryServiceStarted(string $composeYaml, OutputInterface $output): int
+    private function ensureEveryServiceStarted(array $prefix, string $composeYaml, OutputInterface $output): int
     {
         /** @var array{services?: array<string, mixed>} $parsed */
         $parsed = Yaml::parse($composeYaml);
@@ -222,7 +244,7 @@ final class UpCommand extends Command
         ));
 
         $this->runner->runInteractive(
-            [...ComposeCommand::baseArgs($this->projectRoot), 'up', '-d', ...$notRunning],
+            [...$prefix, 'up', '--no-build', '-d', ...$notRunning],
             $this->projectRoot,
         );
 

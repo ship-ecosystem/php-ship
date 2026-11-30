@@ -101,6 +101,6 @@ final class BuildCommand extends Command
             $output,
         );
 
-        return $result === null ? Command::FAILURE : Command::SUCCESS;
+        return is_int($result) ? $result : Command::SUCCESS;
     }
 }

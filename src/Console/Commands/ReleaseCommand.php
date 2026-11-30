@@ -189,8 +189,8 @@ final class ReleaseCommand extends Command
             $output,
         );
 
-        if ($result === null) {
-            return Command::FAILURE;
+        if (is_int($result)) {
+            return $result;
         }
 
         try {

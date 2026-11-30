@@ -20,6 +20,7 @@ exercises development stacks and portable releases with Docker.
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Commands](#commands)
+  - [Image build output](#image-build-output)
 - [Services](#services)
   - [Databases](#databases-database) · [Cache](#cache-cache) · [Search](#search-search) · [Object storage](#object-storage-storage) · [Mail](#mail-mail) · [Message broker](#message-broker-broker) · [Broadcasting](#broadcasting) · [Application runtime](#application-runtime-runtime) · [Browser testing](#browser-testing-testing) · [Frontend](#frontend-frontend)
 - [Configuration (`ship.json`)](#configuration-shipjson)
@@ -269,14 +270,13 @@ still use `config:test` as an alias for `check`.
 | Command | What it does |
 |---|---|
 | `php ship init` | Interactive picker for services (database, cache, runtime, ...); writes `ship.json` and publishes the `docker/ship/` directory. Re-run it after upgrading `ship` to pick up stub changes — see [Adding a service later](#adding-a-service-later). |
-| `php ship up` | Regenerates `docker/ship/docker-compose.generated.yml` from `ship.json` and runs `docker compose up --build -d`. Development only — see `php ship build`/`php ship release` below for production. |
+| `php ship up` | Regenerates `docker/ship/docker-compose.generated.yml` from `ship.json`, builds the development images, then starts the stack. |
 | `php ship run [--env NAME=value] <cmd...>` | Runs a command in a temporary container built from the app's development image. Works after `php ship init`, before `php ship up`, and removes the container when it exits. |
 | `php ship build` | Builds every project-owned production image, tagged locally. Needs a real `.env.production` the moment any selected service has a required credential — see that section below. See [Production releases](#production-releases). |
 | `php ship release --tag <tag> [--force] [--no-env]` | Builds the same images (re-tagged) and assembles the portable release under `dist/ship/<tag>/`, described by `release.json` ([the ship-release contract](https://github.com/ship-ecosystem/spec/blob/main/docs/release-contract.md)). `--force` replaces an existing release of that tag; `--no-env` leaves `.env.production` out. Needs `name` in `ship.json`. See [Production releases](#production-releases). |
 | `php ship down [--volumes]` | `docker compose down`. `--volumes` also deletes named volumes (database/storage data — use with care). |
 | `php ship ps [service...] [options]` | Shows running and stopped development containers, their status, and published ports. Pass service names to narrow the list. Supports Docker Compose options such as `--status running` and `--format json`. |
 | `php ship exec <service> <cmd...>` | Runs an arbitrary command inside a running service container. The generic escape hatch every shortcut below wraps. |
-
 | `php ship shell [service]` | Opens an interactive shell (`sh`) in a service; defaults to `app`. |
 | `php ship logs [service] [-f]` | Tails logs for one service, or all services if none given. `-f`/`--follow` streams live. |
 | `php ship db [instance]` | Opens a database's interactive client shell (`psql`/`mysql`/`mariadb`/`mongosh`/`sqlcmd`), reading credentials from that container's own environment. Omit `instance` for the default database; name one of `additionalServices`' database entries to open that instance instead. Fails clearly if no database is selected, or the named instance doesn't exist. |
@@ -296,6 +296,26 @@ doesn't need to know about every artisan or console subcommand. That
 includes flags ship has too: `php ship pnpm --version` prints pnpm's version and
 `php ship artisan migrate --help` shows artisan's help. ship's own options go
 before the command name (`php ship -q npm install`).
+
+### Image build output
+
+Ship shows a spinner while Docker builds images and a plain progress line in
+CI or without an interactive terminal. Docker still uses its build cache.
+Successful build logs are hidden by default. A failed build prints Docker's
+diagnostics and returns Docker's exit code.
+
+Once the build finishes, `php ship up` shows Compose's container startup
+progress. `php ship run` shows the command's output and prompts live and
+accepts terminal input. The same build display applies to `build`, `release`,
+and `package-manager` when it needs to build the development app image.
+
+To stream the full build log, put `-v` or `--verbose` before the command:
+
+```sh
+php ship -v up
+php ship -v run composer install
+php ship -v release --tag 1.2.0
+```
 
 ### Running setup commands before startup
 
@@ -1078,6 +1098,8 @@ Production is two commands, not a flag on `php ship up`:
 php ship build                  # build every project-owned production image
 php ship release --tag 1.2.0    # build + assemble the portable release artifact
 ```
+
+Use [verbose mode](#image-build-output) to stream the Docker build log in a terminal or in CI.
 
 Both build a materially different image from `php ship up`'s dev one, not the
 same one with a flag flipped:
