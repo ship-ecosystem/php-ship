@@ -6,6 +6,7 @@ namespace Ship\Frameworks;
 
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\HidesServiceOptions;
 use Ship\Contracts\ProvidesEnvDefaults;
 use Ship\Contracts\ProvidesServices;
 use Ship\Contracts\ShipEnvironment;
@@ -21,7 +22,7 @@ use Ship\Support\ComposerPackages;
 /**
  * Reference FrameworkAdapter implementation.
  */
-final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, ProvidesEnvDefaults, ProvidesServices, SuggestsProcesses, SuggestsServiceSetup
+final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, HidesServiceOptions, ProvidesEnvDefaults, ProvidesServices, SuggestsProcesses, SuggestsServiceSetup
 {
     public function detect(string $projectRoot): bool
     {
@@ -45,6 +46,11 @@ final class LaravelAdapter implements FrameworkAdapter, DescribesRelease, Provid
             new ReverbService(),
             new DuskService(),
         ];
+    }
+
+    public function hiddenServiceOptions(string $projectRoot): array
+    {
+        return ['swoole', 'reactphp', 'roadrunner'];
     }
 
     public function serviceSetup(string $projectRoot, array $services): array

@@ -104,11 +104,15 @@ final class InitCommand extends Command
         }
 
         // One checklist of the kinds of service the project needs, then a choice for each one
-        // ticked. A kind starts ticked when the project has a service of it that's still offered,
-        // so re-running `ship init` and accepting every prompt keeps the project's services.
+        // ticked. Keep registered selections available when rerunning setup.
+        $hidden = Frameworks::hiddenServiceOptions($this->projectRoot, $this->extensionFrameworkAdapters);
         $offered = [];
         foreach ($this->groups() as $group => [$label]) {
-            $options = $this->registry->inGroup($group);
+            $current = $existing->services[$group] ?? null;
+            $options = array_filter(
+                $this->registry->inGroup($group),
+                static fn ($service): bool => $service->key() === $current || !isset($hidden[$service->key()]),
+            );
 
             if ($options !== []) {
                 $offered[$group] = array_combine(
@@ -119,7 +123,7 @@ final class InitCommand extends Command
         }
         $instanceChoices = [];
         foreach ($this->registry->all() as $service) {
-            if (ServiceRegistry::supportsNamedInstances($service)) {
+            if (!isset($hidden[$service->key()]) && ServiceRegistry::supportsNamedInstances($service)) {
                 $instanceChoices[$service->group()][$service->key()] = $service->label();
             }
         }

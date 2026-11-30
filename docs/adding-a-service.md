@@ -208,6 +208,11 @@ An adapter that offers framework-specific services implements
 Ship can still load a definition explicitly selected in an existing
 `ship.json` if framework detection fails.
 
+An adapter can implement `Ship\Contracts\HidesServiceOptions` to hide
+choices from `php ship init` in projects it detects. Return service keys
+from `hiddenServiceOptions()`. Existing selections in `ship.json` remain
+available on a rerun, including named instances.
+
 An adapter can implement `Ship\Contracts\SuggestsServiceSetup` to describe
 the setup for selected services. `serviceSetup()` returns notes and command
 groups. Ship shows them in init and repeats groups marked `beforeUp` when

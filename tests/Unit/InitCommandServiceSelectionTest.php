@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ship\Config\ShipConfig;
 use Ship\Console\Commands\InitCommand;
+use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\HidesServiceOptions;
 use Ship\Contracts\ServiceDefinition;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\ComposeCommand;
@@ -247,6 +249,36 @@ final class InitCommandServiceSelectionTest extends TestCase
         self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
     }
 
+    public function test_laravel_offers_octane_and_standalone_frankenphp(): void
+    {
+        $this->makeLaravelProject();
+        $registry = (new ExtensionLoader())->loadProject($this->projectRoot, null)['registry'];
+        $tester = new CommandTester(new InitCommand($this->projectRoot, $registry));
+        $tester->setInputs(['', 'Application runtime', 'FrankenPHP (standalone)']);
+
+        self::assertSame(0, $tester->execute([]));
+        $output = $tester->getDisplay();
+        self::assertSame(['runtime' => 'frankenphp'], $this->shipJson()['services']);
+        self::assertStringContainsString('Octane (Swoole)', $output);
+        self::assertStringContainsString('Octane (RoadRunner)', $output);
+        self::assertStringContainsString('Octane (FrankenPHP)', $output);
+        self::assertStringNotContainsString('Swoole (standalone)', $output);
+        self::assertStringNotContainsString('RoadRunner (standalone)', $output);
+        self::assertStringNotContainsString('ReactPHP', $output);
+    }
+
+    public function test_re_running_init_keeps_an_existing_laravel_standalone_roadrunner_selection(): void
+    {
+        $this->makeLaravelProject();
+        $config = new ShipConfig(phpVersion: '8.5', services: ['runtime' => 'roadrunner']);
+        $config->toFile($this->projectRoot . '/ship.json');
+
+        $this->runInit(['', '']);
+
+        self::assertSame(['runtime' => 'roadrunner'], $this->shipJson()['services']);
+        self::assertStringContainsString('ROADRUNNER_CONFIG=.rr.yaml', (string) file_get_contents($this->projectRoot . '/.env'));
+    }
+
     public function test_a_plain_project_can_select_reactphp_and_get_its_setup_instructions(): void
     {
         $command = new InitCommand($this->projectRoot, new ServiceRegistry(ServiceRegistry::defaults()));
@@ -257,7 +289,50 @@ final class InitCommandServiceSelectionTest extends TestCase
         self::assertSame(['runtime' => 'reactphp'], $this->shipJson()['services']);
         self::assertFileDoesNotExist($this->projectRoot . '/docker/ship/nginx/default.conf');
         self::assertStringContainsString('php ship run composer require react/http', $tester->getDisplay());
+        self::assertStringContainsString('Swoole (standalone)', $tester->getDisplay());
+        self::assertStringContainsString('RoadRunner (standalone)', $tester->getDisplay());
         self::assertStringContainsString('APP_SERVER_SCRIPT=server.php', (string) file_get_contents($this->projectRoot . '/.env'));
+    }
+
+    public function test_an_extension_adapter_can_hide_options_across_groups_and_named_instance_menus(): void
+    {
+        $adapter = new class () implements FrameworkAdapter, HidesServiceOptions {
+            public function detect(string $projectRoot): bool
+            {
+                return true;
+            }
+
+            public function consoleCommands(): array
+            {
+                return [];
+            }
+
+            public function releaseCommands(): array
+            {
+                return [];
+            }
+
+            public function hiddenServiceOptions(string $projectRoot): array
+            {
+                return ['mysql', 'memcached'];
+            }
+        };
+
+        $registry = new ServiceRegistry(ServiceRegistry::defaults());
+        $command = new InitCommand($this->projectRoot, $registry, extensionFrameworkAdapters: [$adapter]);
+        $tester = new CommandTester($command);
+        $tester->setInputs([
+            '', 'Database,Cache', 'PostgreSQL', 'Redis',
+            'yes', 'Database', 'MariaDB', 'analytics', 'no',
+        ]);
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringNotContainsString('MySQL', $tester->getDisplay());
+        self::assertStringNotContainsString('Memcached (cache only)', $tester->getDisplay());
+        self::assertSame(
+            [['group' => 'database', 'service' => 'mariadb', 'name' => 'analytics']],
+            $this->shipJson()['additionalServices'],
+        );
     }
 
     public function test_garages_config_stub_is_published_only_when_garage_is_selected(): void

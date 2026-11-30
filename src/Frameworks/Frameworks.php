@@ -6,6 +6,7 @@ namespace Ship\Frameworks;
 
 use Ship\Contracts\DescribesRelease;
 use Ship\Contracts\FrameworkAdapter;
+use Ship\Contracts\HidesServiceOptions;
 use Ship\Contracts\RequiresPhpVersion;
 use Ship\Contracts\SuggestsProcesses;
 use Ship\Contracts\SuggestsServiceSetup;
@@ -38,6 +39,24 @@ final class Frameworks
             [...self::builtIn(), ...$extensionAdapters],
             static fn (FrameworkAdapter $adapter): bool => $adapter->detect($projectRoot),
         ));
+    }
+
+    /**
+     * @param list<FrameworkAdapter> $extensionAdapters
+     * @return array<string, true> Hidden options keyed by service key.
+     */
+    public static function hiddenServiceOptions(string $projectRoot, array $extensionAdapters = []): array
+    {
+        $hidden = [];
+        foreach (self::detected($projectRoot, $extensionAdapters) as $adapter) {
+            if ($adapter instanceof HidesServiceOptions) {
+                foreach ($adapter->hiddenServiceOptions($projectRoot) as $key) {
+                    $hidden[$key] = true;
+                }
+            }
+        }
+
+        return $hidden;
     }
 
     /**

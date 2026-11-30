@@ -578,10 +578,10 @@ a deployment tool knows it may supply them.
 | Service | Wired automatically | Still needed in the app |
 |---|---|---|
 | php-fpm + nginx (default, no runtime selected) | `app` runs php-fpm behind a `webserver` nginx container, which also serves the built static assets | Nothing |
-| Swoole (`swoole`) | Swoole PHP extension, `php server.php` | An HTTP server script. [Swoole server example](https://github.com/swoole/swoole-src#start-an-http-server) |
-| ReactPHP (`reactphp`) | `php server.php` | Install `react/http` with `php ship run composer require react/http` and provide an HTTP server script. [ReactPHP HTTP documentation](https://reactphp.org/http/) |
-| RoadRunner (`roadrunner`) | RoadRunner binary, `rr serve -c .rr.yaml` | A [PHP HTTP worker](https://docs.roadrunner.dev/docs/php-worker/worker) and an [HTTP configuration file](https://docs.roadrunner.dev/docs/general/quick-start). |
-| Standalone FrankenPHP (`frankenphp`) | FrankenPHP serving PHP and static files from `public/` | A public PHP entry point such as `public/index.php`. Set `FRANKENPHP_DOCUMENT_ROOT` to use a different public directory. [FrankenPHP classic mode](https://frankenphp.dev/docs/classic/) |
+| Swoole (`swoole`) | Swoole PHP extension, `php server.php` | A [Swoole HTTP server script](docs/standalone-runtimes.md#swoole). |
+| ReactPHP (`reactphp`) | `php server.php` | The `react/http` dependency and a [ReactPHP HTTP server script](docs/standalone-runtimes.md#reactphp). |
+| RoadRunner (`roadrunner`) | RoadRunner binary, `rr serve -c .rr.yaml` | A [PHP HTTP worker](docs/standalone-runtimes.md#roadrunner), its Composer dependencies, and a `.rr.yaml` configuration file. |
+| Standalone FrankenPHP (`frankenphp`) | FrankenPHP serving PHP and static files from `public/` | A [public PHP entry point](docs/standalone-runtimes.md#frankenphp) such as `public/index.php`. Set `FRANKENPHP_DOCUMENT_ROOT` to use a different public directory. |
 | Octane (Swoole/RoadRunner/FrankenPHP) | Swoole extension or RoadRunner binary for the selected server, plus `OCTANE_SERVER` | `php ship init` shows the setup commands for the selected server when they are needed. Run `php ship run composer require laravel/octane` to add the package, then `php ship run php artisan octane:install --server=<swoole\|roadrunner\|frankenphp>`. |
 | FrankenPHP (`symfony-frankenphp`) | FrankenPHP serving `public/`, with `public/index.php` as the worker | Symfony Runtime 7.4 or newer and a front controller that loads `vendor/autoload_runtime.php`. [Symfony integration](https://frankenphp.dev/docs/symfony/) |
 | FrankenPHP (`tempest-frankenphp`) | FrankenPHP serving `public/`, with `public/worker.php` as the worker | Tempest 3.14 or newer and a worker script using `Tempest\Router\WorkerModeApplication`. [Tempest worker setup](https://tempestphp.com/blog/frankenphp-tempest) |
@@ -591,6 +591,14 @@ container. `APP_PORT` defaults to `80` on your machine in development. With Swoo
 read `APP_LISTEN_HOST` and `APP_LISTEN_PORT` in your script. Set
 `APP_SERVER_SCRIPT` to run a different file relative to the project root.
 Swoole 6.2.6 supports PHP through 8.5.
+
+The [standalone runtime guide](docs/standalone-runtimes.md) has complete
+plain PHP entry points you can copy into your app. For Swoole, ReactPHP, and
+RoadRunner, your app provides the HTTP server or worker code that Ship launches.
+
+For Laravel projects, `php ship init` offers the Octane runtimes and
+standalone FrankenPHP. Existing standalone Swoole, ReactPHP, and RoadRunner
+selections in `ship.json` can still be kept when rerunning setup.
 
 Ship bundles RoadRunner in Octane’s development and production images. Octane
 uses the project’s `.rr.yaml` when present and Ship’s default configuration
@@ -1697,7 +1705,8 @@ your project) and implement one of the two extension points:
   framework-specific console commands (like `php ship artisan`) and
   production boot-time release commands. An adapter can also implement
   [`ProvidesServices`](src/Contracts/ProvidesServices.php) to offer service
-  choices in projects it detects, [`SuggestsServiceSetup`](src/Contracts/SuggestsServiceSetup.php)
+  choices in projects it detects, [`HidesServiceOptions`](src/Contracts/HidesServiceOptions.php)
+  to hide choices for new selections in `php ship init`, [`SuggestsServiceSetup`](src/Contracts/SuggestsServiceSetup.php)
   to explain how to prepare them, or [`DescribesRelease`](src/Contracts/DescribesRelease.php)
   to supply the framework's name, health path and required settings for `php ship release`.
 
