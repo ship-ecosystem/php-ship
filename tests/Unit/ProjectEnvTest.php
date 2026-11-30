@@ -115,7 +115,7 @@ final class ProjectEnvTest extends TestCase
         self::assertStringStartsWith("APP_KEY=base64:abc\nAPP_PORT=80\n\nDB_CONNECTION=pgsql\n", $this->read('.env'));
         self::assertStringNotContainsString('# DB_HOST=127.0.0.1', $this->read('.env'));
         self::assertStringNotContainsString('# Added by ship init', $this->read('.env'));
-        $display = $tester->getDisplay();
+        $display = $tester->getDisplay(true);
         self::assertStringContainsString("\n.env\n", $display);
         self::assertStringContainsString("\n.env.example\n", $display);
         self::assertStringContainsString("\n.env.production\n", $display);

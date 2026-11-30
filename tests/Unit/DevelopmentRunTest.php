@@ -17,7 +17,8 @@ final class DevelopmentRunTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->projectRoot = sys_get_temp_dir() . '/ship-development-run-' . bin2hex(random_bytes(8));
+        $tempDirectory = sys_get_temp_dir();
+        $this->projectRoot = (realpath($tempDirectory) ?: $tempDirectory) . '/ship-development-run-' . bin2hex(random_bytes(8));
         if (DIRECTORY_SEPARATOR === '\\') {
             self::markTestSkipped('The Docker test double uses a Unix shebang.');
         }
