@@ -101,17 +101,17 @@ final class HelpCommand extends SymfonyHelpCommand
             $groups['Other commands'] = $commands;
         }
 
-        $output->writeln([$application->getHelp(), '', '<comment>Usage:</comment>', '  php ship command [options] [arguments]', '']);
+        $output->writeln([$application->getHelp(), '', '<fg=bright-cyan;options=bold>Usage:</>', '  <fg=bright-magenta>php ship</> command [options] [arguments]', '']);
         (new DescriptorHelper())->describe($output, new InputDefinition($application->getDefinition()->getOptions()));
-        $output->writeln(['', '', '<comment>Available commands:</comment>']);
+        $output->writeln(['', '', '<fg=bright-cyan;options=bold>Available commands:</>']);
         foreach ($groups as $title => $group) {
-            $output->writeln("\n <comment>{$title}</comment>");
+            $output->writeln("\n <fg=bright-cyan;options=bold>{$title}</>");
             foreach ($group as $command) {
                 $name = $command->getName() ?? '';
                 $spacing = str_repeat(' ', $width - Helper::width($name) + 2);
                 $aliases = $command->getAliases();
                 $description = ($aliases === [] ? '' : '[' . implode('|', $aliases) . '] ') . $command->getDescription();
-                $output->writeln("  <info>{$name}</info>{$spacing}{$description}");
+                $output->writeln("  <fg=bright-magenta;options=bold>{$name}</>{$spacing}{$description}");
             }
         }
     }

@@ -10,7 +10,7 @@ use Ship\Config\ShipConfig;
  * The published docker/ship/nginx/default.conf gets the app service's name at `ship init` time (see
  * InitCommand::publishStubs()). Editing ship.json's serviceNames afterwards without re-running
  * `ship init` leaves nginx pointing at a name the stack no longer has. Used by `ship up`,
- * `ship build`, `ship release` and `ship config:test`.
+ * `ship build`, `ship release` and `ship check`.
  */
 final class NginxUpstreamMismatch
 {

@@ -26,7 +26,7 @@ final class RequiredEnv
 
     /**
      * Every `${VAR:?...}` in $composeYaml that $env doesn't set -- what `docker compose` would
-     * refuse to run over, found without Docker. Used by `ship config:test`, `ship build` and
+     * refuse to run over, found without Docker. Used by `ship check`, `ship build` and
      * `ship release`.
      *
      * @param array<string, string> $env

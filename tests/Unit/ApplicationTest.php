@@ -54,7 +54,7 @@ final class ApplicationTest extends TestCase
         foreach (['init', 'up', 'down', 'ps', 'exec', 'shell', 'logs', 'db', 'composer', 'npm', 'check'] as $name) {
             self::assertTrue($application->has($name), "Expected \"{$name}\" to be registered.");
         }
-        self::assertSame($application->get('check'), $application->get('config:test'));
+        self::assertFalse($application->has('config:test'));
     }
 
     public function test_bare_help_lists_available_commands_without_a_list_command(): void
@@ -68,6 +68,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('php ship command [options] [arguments]', $overview);
         self::assertStringContainsString('Available commands:', $overview);
         self::assertMatchesRegularExpression('/^  check {2,}/m', $overview);
+        self::assertStringNotContainsString('config:test', $overview);
         self::assertStringNotContainsString('list command', $overview);
         self::assertFalse($application->has('list'));
         self::assertFalse($application->has('reverb:setup'));

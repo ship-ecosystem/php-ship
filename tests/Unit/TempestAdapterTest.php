@@ -6,7 +6,7 @@ namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Ship\Config\ShipConfig;
-use Ship\Console\Commands\ConfigTestCommand;
+use Ship\Console\Commands\CheckCommand;
 use Ship\Console\Commands\InitCommand;
 use Ship\Docker\EntrypointScriptBuilder;
 use Ship\Frameworks\Frameworks;
@@ -130,7 +130,7 @@ final class TempestAdapterTest extends TestCase
         $this->tempestProject();
         (new ShipConfig(phpVersion: '8.4', services: []))->toFile($this->projectRoot . '/ship.json');
 
-        $tester = new CommandTester(new ConfigTestCommand($this->projectRoot, new ServiceRegistry([])));
+        $tester = new CommandTester(new CheckCommand($this->projectRoot, new ServiceRegistry([])));
         $exitCode = $tester->execute([]);
 
         self::assertSame(1, $exitCode);

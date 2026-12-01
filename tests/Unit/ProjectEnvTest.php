@@ -6,7 +6,7 @@ namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Ship\Config\ShipConfig;
-use Ship\Console\Commands\ConfigTestCommand;
+use Ship\Console\Commands\CheckCommand;
 use Ship\Console\Commands\InitCommand;
 use Ship\Contracts\ShipEnvironment;
 use Ship\Docker\EnvFile;
@@ -22,7 +22,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * The settings the project's services use, added to its env files by `ship init` where missing,
- * and reported by `ship config:test`.
+ * and reported by `ship check`.
  */
 final class ProjectEnvTest extends TestCase
 {
@@ -425,7 +425,7 @@ final class ProjectEnvTest extends TestCase
         mkdir($this->projectRoot . '/docker/ship', recursive: true);
         file_put_contents($this->projectRoot . '/docker/ship/.stub-revision', StubRevision::REQUIRED . "\n");
 
-        $tester = new CommandTester(new ConfigTestCommand($this->projectRoot, $this->registry()));
+        $tester = new CommandTester(new CheckCommand($this->projectRoot, $this->registry()));
         $exitCode = $tester->execute([]);
         $display = $tester->getDisplay();
 

@@ -18,7 +18,7 @@ use Ship\Services\ServiceRegistry;
 
 /**
  * The settings the project's services use, kept visible in its env files (`ship init` adds what's
- * missing; `ship config:test` reports it):
+ * missing; `ship check` reports it):
  *
  * - .env: the selected services' development defaults, including any references they need.
  * - .env.example: the development keys, with safe defaults supplied by Ship.

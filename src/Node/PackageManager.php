@@ -6,7 +6,7 @@ namespace Ship\Node;
 
 /**
  * Which JavaScript package manager a project uses: npm, Yarn or pnpm. The one place that decides,
- * for `ship npm`/`yarn`/`pnpm`, `ship package-manager`, `ship config:test`, `ship up`'s reminder and
+ * for `ship npm`/`yarn`/`pnpm`, `ship package-manager`, `ship check`, `ship up`'s reminder and
  * the production asset build (see ProductionBuildRunner).
  *
  * package.json's `packageManager` field (e.g. "pnpm@12.21.0+sha512...") decides. Without it, the

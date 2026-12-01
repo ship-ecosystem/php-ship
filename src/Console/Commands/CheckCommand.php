@@ -32,8 +32,8 @@ use Symfony\Component\Console\Output\OutputInterface;
  * the problems it finds in one pass. `ship up`/`build`/`release` run subsets of the same checks
  * but stop at the first failure.
  */
-#[AsCommand(name: 'check', description: 'Validate ship.json and the generated compose files without starting anything', aliases: ['config:test'])]
-final class ConfigTestCommand extends Command
+#[AsCommand(name: 'check', description: 'Validate ship.json and both Compose models without Docker')]
+final class CheckCommand extends Command
 {
     /** @var list<string> */
     private array $problems = [];
@@ -61,7 +61,8 @@ final class ConfigTestCommand extends Command
         $this->problems = [];
         $this->warnings = [];
         $io = new ShipStyle($input, $output);
-        $io->title('Ship configuration check');
+        $io->writeln('<fg=bright-cyan;options=bold>Ship configuration check</>');
+        $io->newLine();
 
         try {
             $config = ShipConfig::fromFile($this->projectRoot . '/ship.json');
@@ -125,14 +126,8 @@ final class ConfigTestCommand extends Command
 
     private function showResults(ShipStyle $io): int
     {
-        if ($this->problems !== []) {
-            $io->section('Problems');
-            $io->listing(array_map(OutputFormatter::escape(...), $this->problems));
-        }
-        if ($this->warnings !== []) {
-            $io->section('Warnings');
-            $io->listing(array_map(OutputFormatter::escape(...), $this->warnings));
-        }
+        $this->diagnostics($io, 'Problems', 'bright-red', $this->problems);
+        $this->diagnostics($io, 'Warnings', 'bright-yellow', $this->warnings);
 
         $count = count($this->problems);
         if ($count === 0) {
@@ -144,6 +139,20 @@ final class ConfigTestCommand extends Command
         $io->failed(sprintf('%d problem%s found.', $count, $count === 1 ? '' : 's'));
 
         return Command::FAILURE;
+    }
+
+    /** @param list<string> $messages */
+    private function diagnostics(ShipStyle $io, string $title, string $color, array $messages): void
+    {
+        if ($messages === []) {
+            return;
+        }
+
+        $io->writeln("<fg={$color};options=bold>{$title}</>");
+        foreach ($messages as $message) {
+            $io->writeln("  <fg={$color}>-</> " . OutputFormatter::escape($message));
+        }
+        $io->newLine();
     }
 
     /**

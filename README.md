@@ -264,8 +264,7 @@ Production is a separate pair of commands, not a flag on `php ship up` — see
 ## Commands
 
 Run `php ship --help` to see the commands available in your project, or
-`php ship help <command>` to see a command's options. Existing scripts can
-still use `config:test` as an alias for `check`.
+`php ship help <command>` to see a command's options.
 
 | Command | What it does |
 |---|---|

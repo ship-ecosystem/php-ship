@@ -7,7 +7,7 @@ namespace Ship\Contracts;
 /**
  * Optional add-on for a FrameworkAdapter whose framework needs a newer PHP than ship's default.
  * `ship init` starts the PHP version question at it and refuses an older one, and
- * `ship config:test` reports a ship.json that asks for an older one, since the image's
+ * `ship check` reports a ship.json that asks for an older one, since the image's
  * `composer install` would fail on it.
  */
 interface RequiresPhpVersion

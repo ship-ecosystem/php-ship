@@ -6,7 +6,7 @@ namespace Ship\Console;
 
 use Ship\Config\ShipConfig;
 use Ship\Console\Commands\BuildCommand;
-use Ship\Console\Commands\ConfigTestCommand;
+use Ship\Console\Commands\CheckCommand;
 use Ship\Console\Commands\DbCommand;
 use Ship\Console\Commands\DoctorCommand;
 use Ship\Console\Commands\DownCommand;
@@ -80,7 +80,7 @@ final class Application extends SymfonyApplication
         $this->registerCommand(new ShellCommand($this->projectRoot, $runner));
         $this->registerCommand(new LogsCommand($this->projectRoot, $runner));
         $this->registerCommand(new DbCommand($this->projectRoot, $runner, $registry));
-        $this->registerCommand(new ConfigTestCommand($this->projectRoot, $registry, $this->extensionFrameworkAdapters));
+        $this->registerCommand(new CheckCommand($this->projectRoot, $registry, $this->extensionFrameworkAdapters));
         $this->registerCommand(new DoctorCommand($this->projectRoot, $runner));
 
         // Package-manager commands are always available. Node is installed in the app image, with

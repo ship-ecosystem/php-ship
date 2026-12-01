@@ -6,17 +6,17 @@ namespace Ship\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Ship\Config\ShipConfig;
-use Ship\Console\Commands\ConfigTestCommand;
+use Ship\Console\Commands\CheckCommand;
 use Ship\Support\StubRevision;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * Covers that `ship config:test` surfaces each class of problem and reports all of them in one
+ * Covers that `ship check` surfaces each class of problem and reports all of them in one
  * pass.
  */
-final class ConfigTestCommandTest extends TestCase
+final class CheckCommandTest extends TestCase
 {
     private string $projectRoot;
     private CommandTester $tester;
@@ -206,7 +206,7 @@ final class ConfigTestCommandTest extends TestCase
 
     private function runCommand(bool $decorated = false): int
     {
-        $this->tester = new CommandTester(new ConfigTestCommand($this->projectRoot));
+        $this->tester = new CommandTester(new CheckCommand($this->projectRoot));
 
         return $this->tester->execute([], ['decorated' => $decorated]);
     }
@@ -219,7 +219,7 @@ final class ConfigTestCommandTest extends TestCase
         unlink($this->projectRoot . '/docker/ship/.stub-revision');
         (new ShipConfig(phpVersion: '8.4', services: []))->toFile($this->projectRoot . '/ship.json');
 
-        $tester = new CommandTester(new ConfigTestCommand($this->projectRoot));
+        $tester = new CommandTester(new CheckCommand($this->projectRoot));
         $exitCode = $tester->execute([]);
 
         self::assertSame(1, $exitCode);
