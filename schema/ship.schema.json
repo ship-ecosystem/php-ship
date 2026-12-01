@@ -318,6 +318,12 @@
       ],
       "description": "JavaScript: Runtime strategy. Supported modes depend on the framework adapter."
     },
+    "javascriptRuntime": {
+      "type": "string",
+      "enum": ["node", "bun"],
+      "default": "node",
+      "description": "JavaScript: Runtime for server package scripts. Bun availability depends on the selected framework and deployment mode."
+    },
     "serverEntry": {
       "anyOf": [
         {
