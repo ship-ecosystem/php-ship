@@ -102,7 +102,7 @@
     },
     "portPublishing": {
       "type": "object",
-      "description": "PHP: explicitly select the generated ports to publish per environment. Takes precedence over publishPorts. Development binds to localhost; production can bind to all host interfaces. Empty lists publish no ports in that environment.",
+      "description": "Explicitly select the generated ports to publish per environment. Takes precedence over publishPorts. Development binds to localhost; production can bind to all host interfaces. Empty lists publish no ports in that environment.",
       "additionalProperties": false,
       "required": ["development", "production"],
       "properties": {
