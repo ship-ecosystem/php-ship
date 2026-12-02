@@ -368,6 +368,13 @@ vars", not "every Composer package is pre-installed".
 | MariaDB | `DB_*` env vars (`DB_CONNECTION=mariadb`), `pdo_mysql` extension | Nothing on Laravel 11+, whose `mariadb` connection this uses |
 | MongoDB | `MONGODB_URI`/`MONGODB_DATABASE`, `mongodb` PHP extension (added to the image automatically) | `composer require mongodb/laravel-mongodb`, add its `mongodb` connection to `config/database.php` (reading those two variables), and set `DB_CONNECTION=mongodb` yourself if it should be the default. `MONGODB_PASSWORD` is embedded in the URI, so keep it free of characters that need percent-encoding (`@ : / ? # [ ] %`) |
 | SQL Server (`sqlserver`) | Its own `sqlserver` container: the Developer edition in development; in a release, the edition `MSSQL_PID` in `.env.production` names (`Standard`, `Enterprise`, … or a product key), Developer when unset — see [SQL Server licensing](#sql-server-licensing). `DB_*` env vars (`DB_CONNECTION=sqlsrv`) plus `DB_URL` with `trust_server_certificate=true` (the container's certificate is self-signed), the app database and a login owning it created on first boot, `pdo_sqlsrv` and Microsoft's ODBC driver (added to the image automatically, in production too) | Nothing on Laravel. In production `.env.production` must set `DB_PASSWORD` and `DB_ROOT_PASSWORD`. Passwords must meet SQL Server's policy (8+ characters from three of upper/lowercase, digits, symbols, and not containing the login's name: with the default `DB_USERNAME=app`, a password containing "app" is refused) — the defaults do; `DB_PASSWORD` also goes into `DB_URL`, so keep it free of characters that need percent-encoding. `DB_USERNAME` can't be `sa`. Needs about 2 GB of RAM, and the image is amd64-only (emulated on Apple Silicon) |
+| ClickHouse (`clickhouse`) | Native SQL on 9000, HTTP on 8123, `CLICKHOUSE_*` connection settings, and a persistent named volume | Configure your ClickHouse client from `CLICKHOUSE_HTTP_URL` or `CLICKHOUSE_HOST` and `CLICKHOUSE_PORT`. Set `CLICKHOUSE_PASSWORD` in `.env.production` |
+
+Select ClickHouse in **Database**, or add it as a named instance to keep an
+existing primary database. A named instance `warehouse` gets
+`WAREHOUSE_CLICKHOUSE_*` settings and opens with `php ship db warehouse`.
+It requires `WAREHOUSE_CLICKHOUSE_PASSWORD` in `.env.production`. Ship keeps
+both protocols on the Docker network unless selected in port publishing.
 
 #### SQL Server licensing
 

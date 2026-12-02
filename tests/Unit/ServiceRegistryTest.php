@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ship\Frameworks\LaravelAdapter;
 use Ship\Services\CentrifugoService;
+use Ship\Services\ClickHouseService;
 use Ship\Services\CypressService;
 use Ship\Services\DuskService;
 use Ship\Services\ElasticsearchService;
@@ -104,6 +105,7 @@ final class ServiceRegistryTest extends TestCase
         yield 'MariaDbService' => [MariaDbService::class];
         yield 'MongoDbService' => [MongoDbService::class];
         yield 'SqlServerService' => [SqlServerService::class];
+        yield 'ClickHouseService' => [ClickHouseService::class];
         yield 'RedisService' => [RedisService::class];
         yield 'ValkeyService' => [ValkeyService::class];
         yield 'MemcachedService' => [MemcachedService::class];
@@ -145,7 +147,7 @@ final class ServiceRegistryTest extends TestCase
     {
         // The per-class check proves nothing is missing; the count also catches an extra or
         // duplicate registration.
-        self::assertCount(27, ServiceRegistry::defaults());
+        self::assertCount(28, ServiceRegistry::defaults());
         self::assertCount(5, (new LaravelAdapter())->services());
     }
 }

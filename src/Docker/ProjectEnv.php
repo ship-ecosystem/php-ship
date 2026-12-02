@@ -241,7 +241,7 @@ final class ProjectEnv
         return match (true) {
             $prefix === 'APP' || in_array($key, ['ENVIRONMENT', 'BASE_URI', 'SIGNING_KEY'], true) => '0 Application',
             in_array($prefix, ['OCTANE', 'PHP', 'SHIP'], true) => '1 Runtime',
-            in_array($prefix, ['DB', 'DATABASE', 'MONGODB', 'MSSQL'], true) => '2 Database',
+            in_array($prefix, ['DB', 'DATABASE', 'MONGODB', 'MSSQL', 'CLICKHOUSE'], true) => '2 Database',
             in_array($prefix, ['CACHE', 'REDIS', 'VALKEY', 'MEMCACHED'], true) => '3 Cache',
             default => null,
         };

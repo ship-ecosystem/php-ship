@@ -74,6 +74,7 @@ final class ServiceRegistry
             new MariaDbService(),
             new MongoDbService(),
             new SqlServerService(),
+            new ClickHouseService(),
             new RedisService(),
             new ValkeyService(),
             new MemcachedService(),
