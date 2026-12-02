@@ -230,7 +230,7 @@ jobs:
           file_put_contents("ship.json", json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
           '
           cp .env .env.production
-          printf '\nWAREHOUSE_CLICKHOUSE_PASSWORD=warehouse-release-ci\n' >> .env.production
+          printf '\nWAREHOUSE_CLICKHOUSE_HOST=clickhouse-warehouse\nWAREHOUSE_CLICKHOUSE_PASSWORD=warehouse-release-ci\n' >> .env.production
 
       - name: ship build builds every project-owned production image
         working-directory: /tmp/ci-fixture

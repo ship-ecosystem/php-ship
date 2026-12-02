@@ -15,6 +15,7 @@ declare(strict_types=1);
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
 use Ship\Docker\EnvFile;
+use Ship\Docker\ProjectEnv;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -80,9 +81,12 @@ check(($manifest['env']['file'] === null) === !is_file("{$folder}/.env"), '.env 
 if ($manifest['env']['file'] !== null) {
     $settings = EnvFile::parse("{$folder}/{$manifest['env']['file']}");
 
-    // Short values (`true`, `local`, port numbers) could appear in release.json by coincidence.
-    foreach (array_filter($settings, static fn (string $value): bool => strlen($value) >= 6) as $key => $value) {
-        check(!str_contains($json, $value), "the value of {$key} is not in release.json");
+    // Public connection settings can also appear as service names and image references.
+    // Scan credentials long enough to distinguish from ordinary release metadata.
+    foreach ($settings as $key => $value) {
+        if (strlen($value) >= 6 && ProjectEnv::containsCredentials($key, $value)) {
+            check(!str_contains($json, $value), "the value of {$key} is not in release.json");
+        }
     }
 
     $keys = array_keys($settings);
